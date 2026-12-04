@@ -21,7 +21,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/commentcheck@<版本> [路径…]
 
 ## 版本
 
-Go 模块的标签是 `go/vX.Y.Z`。Go 1.27.2。
+Go 模块的标签是 `go/vX.Y.Z`。Go 1.27.4。
 
 ## 许可证
 
