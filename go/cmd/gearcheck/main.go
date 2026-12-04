@@ -15,6 +15,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/ZhijieGears/devkit/go/candidates"
 	"github.com/ZhijieGears/devkit/go/internal/comments"
 	"github.com/ZhijieGears/devkit/go/internal/machinelock"
 )
@@ -345,6 +346,13 @@ func everyTime(mods []string, race bool) error {
 	}
 	if bad > 0 {
 		return failure(fmt.Sprintf("%d comments name no source", bad))
+	}
+	step("candidates.yaml is well formed (launchpad checks the function names against its catalog)")
+	if _, errs := candidates.Read(".", nil); len(errs) > 0 {
+		for _, e := range errs {
+			fmt.Println(e)
+		}
+		return failure(fmt.Sprintf("%d problems in candidates.yaml", len(errs)))
 	}
 	step("tests")
 	args := []string{"test", "-count=1"}

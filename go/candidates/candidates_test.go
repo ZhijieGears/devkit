@@ -1,0 +1,53 @@
+package candidates
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const good = `lang: go
+functions:
+  读取:
+  - part: 读取
+    status: 已发布
+    candidates:
+    - {own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100, 120], chosen: true}
+    - {name: pubid, project: https://example.com/pubid, version: 2.0.62, lang: ruby, license: BSD-2-Clause, why: 要另起进程}
+`
+
+func read(t *testing.T, body string, functions []string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "candidates.yaml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, errs := Read(dir, functions)
+	return errs
+}
+
+func TestWithoutTheCatalog(t *testing.T) {
+	if errs := read(t, good, nil); len(errs) != 0 {
+		t.Errorf("a valid file: %v", errs)
+	}
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"unquoted comma in a flow mapping": {"why: 要另起进程}", "why: 要另起进程, 慢}", "not found"},
+		"no why":                           {", why: 要另起进程", "", "not chosen without a why"},
+		"one round":                        {"ns: [9, 10]", "ns: [9]", "at least two rounds"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			errs := read(t, strings.Replace(good, tc.from, tc.to, 1), nil)
+			if !strings.Contains(strings.Join(errs, "\n"), tc.want) {
+				t.Errorf("errors %q do not mention %q", errs, tc.want)
+			}
+		})
+	}
+}
+
+func TestWithTheCatalog(t *testing.T) {
+	errs := strings.Join(read(t, good, []string{"读取", "写入"}), "\n")
+	if !strings.Contains(errs, `catalog function "写入" missing`) {
+		t.Errorf("errors %q", errs)
+	}
+}
