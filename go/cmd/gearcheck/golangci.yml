@@ -1,0 +1,25 @@
+version: "2"
+linters:
+  default: none
+  enable: [errcheck, errorlint, govet, staticcheck, gosec, revive, forcetypeassert, nolintlint, exhaustive, gochecksumtype]
+  settings:
+    revive:
+      rules:
+        # launchpad docs/quality/coding.md section 10: exported identifiers need no doc comment.
+        - name: exported
+          disabled: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    rules:
+      # Tests and measuring programs only read the repository's files and talk to local test servers.
+      - path: (_test\.go$|^bench/)
+        linters: [gosec]
+formatters:
+  enable: [gofumpt, goimports]
+run:
+  relative-path-mode: gitroot
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

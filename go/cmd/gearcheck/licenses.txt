@@ -1,0 +1,3 @@
+# Modules whose license go-licenses cannot identify, checked by hand: module version SPDX-identifier.
+# An entry holds for that version only; a different version fails until it is checked again.
+github.com/segmentio/asm v1.2.1 MIT-0

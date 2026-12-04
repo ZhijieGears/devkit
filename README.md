@@ -4,7 +4,27 @@
 
 | 文件夹 | 内容 |
 | --- | --- |
-| `go/` | Go 模块 `github.com/ZhijieGears/devkit/go`：`commentcheck`、`gearbench` |
+| `go/` | Go 模块 `github.com/ZhijieGears/devkit/go`：`gearcheck`、`commentcheck`、`gearbench` |
+
+## gearcheck
+
+Gear 与共用库的全部检查，本地与 CI 跑同一个（CI 由 `ZhijieGears/.github` 的 `go-gear.yml` 调用）。在克隆或 worktree 的根目录运行：
+
+```sh
+go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <提交>] [-race] [-tag v<版本>]
+```
+
+| 步骤 | 什么时候跑 |
+| --- | --- |
+| 生成的代码与契约一致；契约与上一次发布比没有破坏性改动，除非升了主版本（oasdiff） | 有 `contract/openapi.yaml`，且改了 `contract/`、`gen/` 或依赖 |
+| 模块整洁；govulncheck（只报代码真的调到的已知漏洞）；交出去的模块（`bench/` 以外）的依赖只许宽松的许可证（go-licenses；它认不出的依赖人工核对后按模块与版本登记在 [`licenses.txt`](go/cmd/gearcheck/licenses.txt)，换了版本要重新核对） | 改了 `go.mod` 或 `go.sum` |
+| 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；每个 Go 模块的测试 | 每次 |
+| 竞态检测 | `-race`：只给有并发代码的仓库 |
+| 发布标签与契约的 `info.version` 一致 | `-tag` |
+
+- 默认只跑这个分支离开 `origin/main` 以来的改动（含没提交的）牵涉到的步骤；`-since <提交>` 从那个提交算（CI 推 `main` 时用推送前的提交）；`-all` 全部跑（打标签时）。算不出改动时全部跑。
+- “整洁”与“生成的代码最新”比的是工具运行前后的文件，没提交的改动不算错。
+- 本机装了同一版本的 `golangci-lint` 就用它，否则 `go run`。
 
 ## commentcheck
 
