@@ -64,13 +64,18 @@ type Rounds struct {
 	VRAM  []int64 `yaml:"vram,omitempty" json:"vram,omitempty"`
 }
 
-func (c Candidate) measurementProblem() string {
+// Cases come from the tests and may be known before measuring; readings need cases, and a released
+// part's chosen candidate needs readings.
+func (c Candidate) measurementProblem(released bool) string {
 	r := c.Rounds
-	if !c.Chosen && c.Cases == "" && len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0 {
+	if len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0 {
+		if c.Chosen && released {
+			return "chosen without readings from at least two rounds"
+		}
 		return ""
 	}
 	if c.Cases == "" {
-		return "measured without cases"
+		return "has readings without cases"
 	}
 	n := len(r.NS)
 	if n < 2 {
@@ -146,7 +151,7 @@ func Read(clone string, functions []string) (*File, []string) {
 				if !c.Chosen && c.Why == "" && p.Status == "已发布" {
 					errs = append(errs, fmt.Sprintf("%s: %q not chosen without a why", label, c.Name))
 				}
-				if m := c.measurementProblem(); m != "" {
+				if m := c.measurementProblem(p.Status == "已发布"); m != "" {
 					errs = append(errs, fmt.Sprintf("%s: %q %s", label, c.Name, m))
 				}
 				if c.Cases != "" && !validCases(c.Cases) {

@@ -52,6 +52,22 @@ func TestWhyOnlyOnceReleased(t *testing.T) {
 	}
 }
 
+func TestCasesBeforeReadings(t *testing.T) {
+	inProgress := strings.Replace(good, "status: 已发布", "status: 进行中", 1)
+	unmeasured := strings.Replace(inProgress, ", ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100, 120], chosen: true", "", 1)
+	if errs := read(t, unmeasured, nil); len(errs) != 0 {
+		t.Errorf("cases known before measuring: %v", errs)
+	}
+	released := strings.Replace(good, ", ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100, 120]", "", 1)
+	if errs := strings.Join(read(t, released, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
+		t.Errorf("a released part's chosen candidate without readings: %q", errs)
+	}
+	noCases := strings.Replace(good, "cases: 3/3, ", "", 1)
+	if errs := strings.Join(read(t, noCases, nil), "\n"); !strings.Contains(errs, "readings without cases") {
+		t.Errorf("readings without cases: %q", errs)
+	}
+}
+
 func TestWithTheCatalog(t *testing.T) {
 	errs := strings.Join(read(t, good, []string{"读取", "写入"}), "\n")
 	if !strings.Contains(errs, `catalog function "写入" missing`) {
