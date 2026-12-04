@@ -4,7 +4,7 @@
 
 | 文件夹 | 内容 |
 | --- | --- |
-| `go/` | Go 模块 `github.com/ZhijieGears/devkit/go`，下面的工具 |
+| `go/` | Go 模块 `github.com/ZhijieGears/devkit/go`：`commentcheck`、`gearbench` |
 
 ## commentcheck
 
@@ -18,6 +18,29 @@ go run github.com/ZhijieGears/devkit/go/cmd/commentcheck@<版本> [路径…]
 - 不算注释的：编译与检查的指令（`//go:`、`//nolint`、`eslint-disable`、`@ts-expect-error`、`# noqa`、`# type:` 等），Rust 要求写的 `SAFETY:` 与 `# Safety`，Python 的首行 `#!`；生成的文件（开头几行有 `DO NOT EDIT` 或 `@generated`）整个跳过；`.git`、`node_modules`、`vendor`、`target`、`dist`、`build`、`.venv` 不进。
 - 有问题时退出码 1，读不了文件时 2。
 - 查不到的：写了出处、内容却仍在复述代码的注释，Python 的文档字符串；这些留给审查。
+
+## gearbench
+
+Gear 比性能时的计时测量（launchpad `docs/platform/gears.md` 2.3 节）：在 Gear 的克隆或 worktree 的根目录运行，量完把读数写进 `candidates.yaml`。
+
+```sh
+go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> <部分名>…          # 测量并写回
+go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/results/<那次> [<部分名>…]   # 只把已有的结果写回
+```
+
+- **一台机器同一时间只量一个**：用系统临时目录里的 `gearbench.lock` 排队，别的 Gear、别的 worktree 正在量时等它量完。
+- **电源模式**：开始时记下原来的模式、切到 performance，结束时（包括被 Ctrl-C 或 SIGTERM 停下）切回去；没有 `powerprofilesctl` 的机器不切。
+- **轮次**：默认两轮（`-rounds`），每轮每个候选跑 5 次取中位数（`-count`）；每轮的原始输出写在 `bench/results/<日期>-<提交>/round-N.txt`（`-name` 改名），开头记电源模式、Go 版本、CPU、内核、提交与时间。
+- **写回**：每个候选的读数按轮记成 `ns`、`cpu`、`alloc`、`mem` 的列表，用例通过数记成 `cases`；只改这个候选那一行里的这几项，文件其余部分逐字节不变。`candidates.yaml` 里还没有这个候选的条目时报错，先写好它的名字、项目、版本、语言与许可。不带部分名的 `-write` 只写那次测过的部分。
+
+Gear 的 `bench/` 模块按这些约定写，`gearbench` 才认得：
+
+| 东西 | 约定 |
+| --- | --- |
+| `bench/list` | `go run ./list [<部分名>…]` 每个候选打一行，Tab 分隔：部分名、候选在这个部分里的序号、候选名（`candidates.yaml` 里的 `name`，`own: true` 的写 `自己写`）、只带它的常驻内存程序名；不带部分名时列全部 |
+| `bench/compare` 的基准 | 读环境变量 `PARTS`（换行分隔的部分名，空时全部）；子基准命名 `Benchmark<名字>/<部分名>/c<序号>`，报告 `ns/value`、`cpu-ns/value`、`B/value` |
+| `bench/compare` 的正确性测试 | 名字含 `Correctness`；每个候选 `t.Logf` 一行 `CASES\t<部分名>\t<候选名>\t<通过>/<总数>` |
+| `bench/footprint/<程序>` | 每个候选一个只带它的程序，另有什么都不带的 `baseline`；在 `bench/` 下运行，打印 `heap_bytes <字节数>`；常驻内存记成它比 `baseline` 多的部分 |
 
 ## 版本
 
