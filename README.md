@@ -25,6 +25,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 - 默认只跑这个分支离开 `origin/main` 以来的改动（含没提交的）牵涉到的步骤；`-since <提交>` 从那个提交算（CI 推 `main` 时用推送前的提交）；`-all` 全部跑（打标签时）。算不出改动时全部跑。
 - “整洁”与“生成的代码最新”比的是工具运行前后的文件，没提交的改动不算错。
 - 本机装了同一版本的 `golangci-lint` 就用它，否则 `go run`。
+- 有 `gearbench` 在量时先等它量完（共享它的锁）。
 
 ## commentcheck
 
@@ -48,7 +49,8 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> <部分名>…   
 go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/results/<那次> [<部分名>…]   # 只把已有的结果写回
 ```
 
-- **一台机器同一时间只量一个**：用系统临时目录里的 `gearbench.lock` 排队，别的 Gear、别的 worktree 正在量时等它量完。
+- **一台机器同一时间只量一个，量时不跑检查**：用系统临时目录里的 `gearbench.lock` 排队，别的 Gear、别的 worktree 正在量时等它量完；`gearcheck` 共享同一把锁，量的时候检查等着，检查在跑时测量等着。
+- **机器安静才量**：每轮开始前看别的程序（全机的 CPU 减去这次测量自己起的进程）5 秒内平均用了多少核，超过 `-quiet`（默认 0.5 核：机器常驻的远程桌面与桌面环境约 0.3 核，编译、测试一来就是一两个核）就等，每分钟报一次最忙的进程；一轮量完再算这一轮里别的程序用了多少，超过就作废重量，用量记在这一轮原始输出的最后一行。所以不用停下别的会话，空下来时自然会量。
 - **电源模式**：开始时记下原来的模式、切到 performance，结束时（包括被 Ctrl-C 或 SIGTERM 停下）切回去；没有 `powerprofilesctl` 的机器不切。
 - **轮次**：默认两轮（`-rounds`），每轮每个候选跑 5 次取中位数（`-count`）；每轮的原始输出写在 `bench/results/<日期>-<提交>/round-N.txt`（`-name` 改名），开头记电源模式、Go 版本、CPU、内核、提交与时间。
 - **写回**：每个候选的读数按轮记成 `ns`、`cpu`、`alloc`、`mem` 的列表，用例通过数记成 `cases`；只改这个候选那一行里的这几项，文件其余部分逐字节不变。`candidates.yaml` 里还没有这个候选的条目时报错，先写好它的名字、项目、版本、语言与许可。不带部分名的 `-write` 只写那次测过的部分。

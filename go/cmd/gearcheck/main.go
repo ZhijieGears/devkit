@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/ZhijieGears/devkit/go/internal/comments"
+	"github.com/ZhijieGears/devkit/go/internal/machinelock"
 )
 
 const (
@@ -156,6 +157,11 @@ func run(all bool, since string, race bool, tag string) error {
 	if _, err := os.Stat(".git"); err != nil {
 		return errors.New("run it in the root of a clone or worktree")
 	}
+	unlock, err := machinelock.Take(false, "gearcheck: a timed measurement (gearbench) is running; waiting for it", os.Stderr)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	mods, err := modules()
 	if err != nil {
 		return err

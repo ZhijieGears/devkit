@@ -10,30 +10,34 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/ZhijieGears/devkit/go/internal/machinelock"
 )
 
 func main() {
 	rounds := flag.Int("rounds", 2, "rounds to run")
 	count := flag.Int("count", 5, "runs of each candidate in a round (go test -count); the round keeps the median")
 	write := flag.String("write", "", "write the readings of an earlier run directory (bench/results/<run>) instead of measuring")
+	quiet := flag.Float64("quiet", 0.5, "most CPU cores other programs may use, before and during a round; a busier round is run again")
 	name := flag.String("name", "", "the run directory's name under bench/results (default <date>-<commit>)")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage, in a Gear's clone or worktree: gearbench [-rounds 2] [-count 5] [-name run] <part>...\n       gearbench -write bench/results/<run> [<part>...]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if err := run(*rounds, *count, *write, *name, flag.Args()); err != nil {
+	if err := run(*rounds, *count, *write, *name, *quiet, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "gearbench:", err)
 		os.Exit(1)
 	}
 }
 
-func run(rounds, count int, write, name string, parts []string) error {
+func run(rounds, count int, write, name string, quiet float64, parts []string) error {
 	if _, err := os.Stat("candidates.yaml"); err != nil {
 		return errors.New("run it in the root of a Gear's clone or worktree (no candidates.yaml here)")
 	}
@@ -49,7 +53,7 @@ func run(rounds, count int, write, name string, parts []string) error {
 		if rounds < 2 {
 			return errors.New("at least two rounds")
 		}
-		if dir, err = measure(cands, parts, rounds, count, name); err != nil {
+		if dir, err = measure(cands, parts, rounds, count, name, quiet); err != nil {
 			return err
 		}
 	}
@@ -123,21 +127,6 @@ func correctness(parts []string) (map[[2]string]string, error) {
 	return parseCases(bytes.NewReader(out))
 }
 
-func lock() (func(), error) {
-	path := filepath.Join(os.TempDir(), "gearbench.lock")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		fmt.Fprintln(os.Stderr, "gearbench: another measurement is running; waiting for it")
-		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-			return nil, err
-		}
-	}
-	return func() { _ = f.Close() }, nil
-}
-
 func powerProfile() string {
 	out, err := exec.Command("powerprofilesctl", "get").Output()
 	if err != nil {
@@ -154,8 +143,8 @@ func setPower(p string) {
 	}
 }
 
-func measure(cands []Candidate, parts []string, rounds, count int, name string) (string, error) {
-	unlock, err := lock()
+func measure(cands []Candidate, parts []string, rounds, count int, name string, quiet float64) (string, error) {
+	unlock, err := machinelock.Take(true, "gearbench: a measurement or a check is running; waiting for it", os.Stderr)
 	if err != nil {
 		return "", err
 	}
@@ -212,6 +201,13 @@ func measure(cands []Candidate, parts []string, rounds, count int, name string) 
 	}
 	kernel, _ := exec.Command("uname", "-r").Output()
 	for r := 1; r <= rounds; r++ {
+		if err := waitQuiet(quiet); err != nil {
+			return "", err
+		}
+		start, err := sample()
+		if err != nil {
+			return "", err
+		}
 		path := filepath.Join(dir, fmt.Sprintf("round-%d.txt", r))
 		f, err := os.Create(path)
 		if err != nil {
@@ -245,8 +241,22 @@ func measure(cands []Candidate, parts []string, rounds, count int, name string) 
 				return "", err
 			}
 		}
+		end, err := sample()
+		if err != nil {
+			_ = f.Close()
+			return "", err
+		}
+		used := othersCores(start, end, runtime.NumCPU())
+		if _, err := fmt.Fprintf(w, "# other programs used %.2f cores during the round (limit %.2f)\n", used, quiet); err != nil {
+			_ = f.Close()
+			return "", err
+		}
 		if err := f.Close(); err != nil {
 			return "", err
+		}
+		if used > quiet {
+			fmt.Fprintf(os.Stderr, "gearbench: round %d discarded: other programs used %.2f cores; running it again\n", r, used)
+			r--
 		}
 	}
 	return dir, nil
