@@ -143,7 +143,7 @@ func Read(clone string, functions []string) (*File, []string) {
 				if !c.Own && (c.Name == "" || c.Project == "" || c.Version == "" || c.License == "") {
 					errs = append(errs, label+": a library candidate needs name, project, version and license")
 				}
-				if !c.Chosen && c.Why == "" {
+				if !c.Chosen && c.Why == "" && p.Status == "已发布" {
 					errs = append(errs, fmt.Sprintf("%s: %q not chosen without a why", label, c.Name))
 				}
 				if m := c.measurementProblem(); m != "" {

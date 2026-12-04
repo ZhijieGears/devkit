@@ -45,6 +45,13 @@ func TestWithoutTheCatalog(t *testing.T) {
 	}
 }
 
+func TestWhyOnlyOnceReleased(t *testing.T) {
+	inProgress := strings.Replace(strings.Replace(good, "status: 已发布", "status: 进行中", 1), ", why: 要另起进程", "", 1)
+	if errs := read(t, inProgress, nil); len(errs) != 0 {
+		t.Errorf("a part still being measured needs no why yet: %v", errs)
+	}
+}
+
 func TestWithTheCatalog(t *testing.T) {
 	errs := strings.Join(read(t, good, []string{"读取", "写入"}), "\n")
 	if !strings.Contains(errs, `catalog function "写入" missing`) {
