@@ -1,0 +1,207 @@
+// Command commentcheck reports comments that name no source (launchpad docs/quality/coding.md section 10).
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+type comment struct {
+	line int
+	text string
+}
+
+var sources = []*regexp.Regexp{
+	regexp.MustCompile(`https?://`),
+	regexp.MustCompile(`\b(ISO|IEC|EN|GB|GB/T|GA|JIS|ANSI|ICAO|IATA|UPU|ITU|ITU-T|RFC|ECMA|W3C|WHATWG|IEEE|NIST|FIPS|PCI|EMVCo|SWIFT|BOE|RGV|PRADO|ETSI|IETF|OWASP|CVE|GS1|UNECE|CEN)\b(:|[\s/-]*[0-9A-Z])`),
+	regexp.MustCompile(`\b(Orden|Real Decreto|Ley|Reglamento|Decreto|Regulation \(EU\)|Directive \(EU\))\b|\b([Aa]nnex|[Tt]able|[Ss]ection|§)\s*[0-9IVXL(]`),
+	regexp.MustCompile(`《[^》]+》|第\s*\d+\s*[号条节款表]|公安部|国务院|国家\p{Han}{2,8}局`),
+	regexp.MustCompile(`\b[A-Za-z][\w.+/-]*[ @]v?\d+\.\d+(\.\d+)?\b`),
+	regexp.MustCompile(`\d(\.\d+)?\s?(%|(ns|µs|us|ms|s|B|KiB|MiB|GiB|KB|MB|GB)\b)|×\s?\d|\d\s?×`),
+	regexp.MustCompile(`\b[Ww]ikipedia\b`),
+	regexp.MustCompile(`\((19|20)\d\d[),-]|\b(19|20)\d\d-\d\d-\d\d\b`),
+}
+
+var directives = regexp.MustCompile(`^(go:|nolint|lint:|eslint-|@ts-|prettier-ignore|istanbul |c8 |<reference|noqa|type:|pragma|pylint:|mypy:|fmt: |ruff:|SAFETY:|# Safety|!|-\*-)`)
+
+func named(text string) bool {
+	for _, r := range sources {
+		if r.MatchString(text) {
+			return true
+		}
+	}
+	return false
+}
+
+func main() {
+	roots := os.Args[1:]
+	if len(roots) == 0 {
+		roots = []string{"."}
+	}
+	bad, total := 0, 0
+	for _, root := range roots {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				switch d.Name() {
+				case ".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "__pycache__":
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			cs, err := comments(p)
+			if err != nil {
+				return err
+			}
+			for _, c := range cs {
+				total++
+				if !named(c.text) {
+					bad++
+					fmt.Printf("%s:%d: comment names no source: %.80s\n", p, c.line, c.text)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	}
+	if bad > 0 {
+		fmt.Printf("%d of %d comments name no source. A comment states a fact from outside the code: name where it\n"+
+			"comes from (a standard, a law, a URL, a library or tool with its version, a measured number with its unit),\n"+
+			"or delete the comment when the code says it already (launchpad docs/quality/coding.md section 10).\n", bad, total)
+		os.Exit(1)
+	}
+}
+
+func comments(p string) ([]comment, error) {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".go":
+		return goComments(p)
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".rs":
+		return scan(p, false)
+	case ".py":
+		return scan(p, true)
+	}
+	return nil, nil
+}
+
+func goComments(p string) ([]comment, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, p, nil, parser.ParseComments)
+	if err != nil {
+		return nil, err
+	}
+	if ast.IsGenerated(f) {
+		return nil, nil
+	}
+	var out []comment
+	for _, g := range f.Comments {
+		var parts []string
+		for _, c := range g.List {
+			t := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(c.Text, "//"), "/*"), "*/"))
+			if !directives.MatchString(t) {
+				parts = append(parts, t)
+			}
+		}
+		if text := strings.TrimSpace(strings.Join(parts, " ")); text != "" {
+			out = append(out, comment{fset.Position(g.Pos()).Line, text})
+		}
+	}
+	return out, nil
+}
+
+func scan(p string, hash bool) ([]comment, error) {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	src := string(b)
+	if generated(src) {
+		return nil, nil
+	}
+	var out []comment
+	line, lastLine, lastAlone := 1, -1, false
+	add := func(at int, text string, alone bool) {
+		text = strings.TrimSpace(text)
+		if directives.MatchString(text) || text == "" {
+			return
+		}
+		if alone && lastAlone && at == lastLine+1 && len(out) > 0 {
+			out[len(out)-1].text += " " + text
+		} else {
+			out = append(out, comment{at, text})
+		}
+		lastLine, lastAlone = at, alone
+	}
+	lineStart := 0
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		switch {
+		case c == '\n':
+			line++
+			lineStart = i + 1
+		case c == '"' || c == '\'' || c == '`' && !hash:
+			q := src[i : i+1]
+			if hash && strings.HasPrefix(src[i:], strings.Repeat(q, 3)) {
+				q = strings.Repeat(q, 3)
+			}
+			j := i + len(q)
+			for j < len(src) && !strings.HasPrefix(src[j:], q) {
+				if src[j] == '\\' {
+					j++
+				} else if src[j] == '\n' {
+					line++
+					lineStart = j + 1
+				}
+				j++
+			}
+			i = j + len(q) - 1
+		case hash && c == '#', !hash && strings.HasPrefix(src[i:], "//"):
+			end := strings.IndexByte(src[i:], '\n')
+			if end < 0 {
+				end = len(src) - i
+			}
+			alone := strings.TrimSpace(src[lineStart:i]) == ""
+			if !(hash && line == 1 && strings.HasPrefix(src[i:], "#!")) {
+				add(line, strings.TrimLeft(src[i:i+end], "/#!"), alone)
+			}
+			i += end - 1
+		case !hash && strings.HasPrefix(src[i:], "/*"):
+			end := strings.Index(src[i+2:], "*/")
+			if end < 0 {
+				end = len(src) - i - 2
+			}
+			body := src[i+2 : i+2+end]
+			var parts []string
+			for _, l := range strings.Split(body, "\n") {
+				parts = append(parts, strings.TrimLeft(strings.TrimSpace(l), "*! "))
+			}
+			add(line, strings.Join(parts, " "), false)
+			line += strings.Count(body, "\n")
+			i += end + 3
+		}
+	}
+	return out, nil
+}
+
+func generated(src string) bool {
+	sc := bufio.NewScanner(strings.NewReader(src))
+	for n := 0; n < 5 && sc.Scan(); n++ {
+		if t := sc.Text(); strings.Contains(t, "@generated") || strings.Contains(t, "DO NOT EDIT") {
+			return true
+		}
+	}
+	return false
+}
