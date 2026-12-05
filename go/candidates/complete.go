@@ -7,8 +7,8 @@ import (
 )
 
 // Incomplete lists what the released parts' records still lack (launchpad docs/platform/gears.md section 2.3): the
-// five classes and the sources checked, unless the part records why it is strong enough; the fit and roles of every
-// library candidate; readings exactly for the candidates measured; a reference; the delivery form when one was
+// five classes and the sources checked, unless the part records why it is strong enough; the fit of every library candidate and the roles of every
+// one measured or used (a candidate left clearly behind gives its reason instead); readings exactly for the candidates measured; a reference; the delivery form when one was
 // measured or a candidate in another language is chosen; and the rewrite decision. Read checks the form of what is
 // written; parts not yet released may still be incomplete, so gears:sync reads every file and gearcheck reports this.
 func (f *File) Incomplete() []string {
@@ -73,8 +73,9 @@ func (p Part) incomplete(gearLang string) []string {
 		}
 		measured := c.Measured() || p.measuredForm(c.Name)
 		switch {
-		case len(c.Roles) == 0:
-			add("%q lacks roles: measured, reference, blueprint (one or more)", c.Name)
+		case len(c.Roles) == 0 && !measured && c.Why == "":
+			add("%q plays no role and gives no reason: measured, reference or blueprint, or why it was left clearly behind", c.Name)
+		case len(c.Roles) == 0 && !measured:
 		case measured && !slices.Contains(c.Roles, "measured"):
 			add("%q has readings but not the role measured", c.Name)
 		case !measured && slices.Contains(c.Roles, "measured"):

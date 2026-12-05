@@ -237,7 +237,7 @@ func TestIncompleteRecord(t *testing.T) {
 		"a language left out":       {"java: none, ", "", "search lacks best.java"},
 		"no sources":                {"      sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]\n", "", "search lacks the sources"},
 		"no fit":                    {"fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, ", "", `"pubid" lacks fit`},
-		"no roles":                  {"roles: [blueprint], ", "", `"pubid" lacks roles`},
+		"no roles and no reason":    {"roles: [blueprint], fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, why: 要另起 Ruby 进程，部署成本不相称}", "fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}}", `"pubid" plays no role and gives no reason`},
 		"no version":                {"version: 2.0.62, ", "", `"pubid" lacks version or license`},
 		"measured without the role": {"roles: [measured, reference]", "roles: [reference]", `"zint" has readings but not the role measured`},
 		"the role without readings": {"roles: [blueprint]", "roles: [measured, blueprint]", `"pubid" has the role measured but no readings`},
@@ -269,6 +269,15 @@ func TestChosenInAnotherLanguage(t *testing.T) {
 	native := strings.NewReplacer("chosen: true}", "why: 慢约 6 倍}", "why: 慢约 3 倍}", "chosen: true}").Replace(body)
 	if _, inc := incomplete(t, native); !strings.Contains(strings.Join(inc, "\n"), "chosen in its own language c") {
 		t.Errorf("the native entry of a C library chosen in a Go Gear: %q", inc)
+	}
+}
+
+// A clearly-behind candidate that was neither measured nor used as a reference or blueprint is listed with its
+// reason only (launchpad docs/platform/gears.md section 2.3): roles say what a candidate did.
+func TestListedWithReasonNeedsNoRole(t *testing.T) {
+	body := strings.Replace(complete, "roles: [blueprint], ", "", 1)
+	if _, inc := incomplete(t, body); len(inc) != 0 {
+		t.Errorf("an unmeasured candidate with its reason and no role: %v", inc)
 	}
 }
 

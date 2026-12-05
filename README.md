@@ -76,7 +76,7 @@ functions:
 | --- | --- |
 | `search` | 2.3 节的五类：`standard`（标准组织或规范作者给的参照实现）、`complete`（功能最全）、`used`（使用最多）、`best`（`go`、`rust`、`c_cpp` 即 C/C++、`python`、`java`、`javascript` 各自最好的）、`new`（近两三年出现的）；每类是候选的 `name` 的列表，或 `none`。列出的名字都要是这一部分的候选（找到的每个项目都是候选）。`sources` 是查过的来源，不记搜索的关键词 |
 | `strong` | 复查已有的部分时，现有的实现已经足够强的判断与数字（要有数字）；写了就不要 `search`，选中的实现要用例全过 |
-| 候选的 `roles` | `measured`（实测）、`reference`（差分参照）、`blueprint`（重写的蓝本），一个或几个。有读数的（它或它的交付形态）必须有 `measured`，有 `measured` 的必须有读数；有别的项目做候选时，至少一个是 `reference` |
+| 候选的 `roles` | `measured`（实测）、`reference`（差分参照）、`blueprint`（重写的蓝本），一个或几个，只写实际起的作用；明显落后、没测也没当参照或蓝本的不写，只写 `why`。有读数的（它或它的交付形态）必须有 `measured`，有 `measured` 的必须有读数；有别的项目做候选时，至少一个是 `reference` |
 | 候选的 `fit` | 适配五项：`extras`（它多支持而我们没做的，没有写 `none`）、`coverage`（按国家或语言的部分：覆盖哪些国家与语言）、`released`（最近一次发布的日期 `YYYY-MM-DD`，从没发布写 `none`）、`commits`（近一年的提交数）、`license_use`（`project` 能放进项目、`blueprint` 只能当蓝本、`none` 都不能）、`deploy`（部署成本）、`vulns`（OSV 查到的当前版本未修的漏洞，没有写 `none`）。功能范围的“用例过了几个”是 `cases` |
 | 读数的形态 | 候选自己的条目上的读数是原生形态（在它自己的语言里、用那种语言惯用的工具测）；交付形态的读数各占一行：`{name: <同一个候选>, form: wasm \| cgo \| service, …读数}`，只写读数、`cases`、`same`、`chosen`、`why`、`note`，项目、版本、许可、适配与用途在候选自己的条目上。gearbench 与 `bench/list` 叫它 `<名字>@<形态>`（自己写的是 `自己写@wasm`） |
 | `delivery` | 第一步领先的别的语言的候选（或用 Rust 重写的 `自己写`）选了哪种交付形态与为什么；测过交付形态的部分必须有，选的形态要有读数。选中的候选不是 Gear 的语言时，`chosen` 写在它交付形态的那一行 |
@@ -85,7 +85,7 @@ functions:
 | 读数 | `cases`、`ns`、`cpu`、`alloc`、`mem`、`gpu`、`vram`、`same` 与顶层的 `load` 由 gearbench 写（下面的 gearbench）：耗时至少两轮、轮数相同，`mem` 一轮；有读数就要有 `cases` |
 | `chosen`、`why` | 已发布的部分正好一个 `chosen`，它要有读数；其余每一行都写 `why`：没选的理由，没测的写明显落后的理由。还在比的部分里没测的候选只要 `name`、`project` 与 `lang`；已发布的部分每个候选都要 `version` 与 `license` |
 
-已发布的部分，gearcheck 报出缺的每一项（`search` 或 `strong`、每个候选的 `version`、`license`、`fit` 与 `roles`、`reference`、`rewrite`、`delivery`）。查不出来的留给审查：五类找得全不全（由不知道名单的子代理核对，launchpad `gears/CLAUDE.md`）、按国家或语言拆开的部分有没有写 `data_sources` 与 `coverage`。
+已发布的部分，gearcheck 报出缺的每一项（`search` 或 `strong`、每个候选的 `version`、`license` 与 `fit`，起了作用的候选的 `roles`、没起作用的候选的 `why`、`reference`、`rewrite`、`delivery`）。查不出来的留给审查：五类找得全不全（由不知道名单的子代理核对，launchpad `gears/CLAUDE.md`）、按国家或语言拆开的部分有没有写 `data_sources` 与 `coverage`。
 
 ## commentcheck
 
