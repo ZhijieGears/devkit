@@ -141,7 +141,7 @@ func changedFiles(all bool, since string) ([]string, error) {
 		fmt.Printf("%s is not a commit here: every step runs\n", since)
 		return nil, nil
 	}
-	var files []string
+	files := []string{}
 	for _, args := range [][]string{
 		{"diff", "--name-only", since, "HEAD"},
 		{"diff", "--name-only", "HEAD"},

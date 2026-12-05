@@ -103,6 +103,9 @@ func TestStepsOfAPushToMain(t *testing.T) {
 		before = git("rev-parse", "HEAD")
 		return plan(files, false)
 	}
+	if files, err := changedFiles(false, before); err != nil || files == nil || len(files) != 0 {
+		t.Errorf("nothing changed: %v %v", files, err)
+	}
 	if s := steps("ops/b.go"); s != (scope{}) {
 		t.Errorf("the Gear's code: %+v", s)
 	}
