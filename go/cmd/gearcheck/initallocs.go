@@ -248,11 +248,8 @@ func initAllocations() error {
 	if err := sh(".", "go", "build", "-o", bin, "./"+filepath.ToSlash(cmds[0])); err != nil {
 		return err
 	}
-	cmd := exec.Command(bin, "version") //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
-	cmd.Env = append(os.Environ(), "GODEBUG=inittrace=1")
-	var trace bytes.Buffer
-	cmd.Stderr = &trace
-	if err := cmd.Run(); err != nil {
+	trace, err := runInitTrace(bin)
+	if err != nil {
 		var rest []string
 		for _, l := range strings.Split(trace.String(), "\n") {
 			if l != "" && !initLine.MatchString(l) {
@@ -261,7 +258,7 @@ func initAllocations() error {
 		}
 		return failure(fmt.Sprintf("%s version (the Gear starts and exits at once): %v: %s", cmds[0], err, strings.Join(rest, "; ")))
 	}
-	allocs, err := parseInitTrace(&trace)
+	allocs, err := parseInitTrace(trace)
 	if err != nil {
 		return err
 	}
@@ -276,4 +273,16 @@ func initAllocations() error {
 		return failure(fmt.Sprintf("%d problems with what packages allocate at init", len(problems)))
 	}
 	return nil
+}
+
+// runInitTrace runs bin version with GODEBUG=inittrace=1 and returns what it printed on stderr. The
+// environment holds nothing else: Go 1.27.4's syscall.copyenv copies the whole environment into a map on the
+// first os.Getenv, counted against whichever package's init reads it first (measured: 218 KB for 2000
+// variables; 13 KiB more on a GitHub runner than on a laptop).
+func runInitTrace(bin string) (*bytes.Buffer, error) {
+	cmd := exec.Command(bin, "version")
+	cmd.Env = []string{"GODEBUG=inittrace=1"}
+	var trace bytes.Buffer
+	cmd.Stderr = &trace
+	return &trace, cmd.Run()
 }

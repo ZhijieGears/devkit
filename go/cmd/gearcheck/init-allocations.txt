@@ -1,7 +1,7 @@
 # What packages every Go Gear links allocate at init, checked by hand: package, the most it may allocate
 # (B, KiB or MiB), reason. All come with ogen v1.27.0's runtime packages (ogen/json, ogen/validate,
 # ogen/ogenregex, ogen/http and their dependencies), which the generated server in gen/ imports; measured with
-# GODEBUG=inittrace=1 on fuzzymatch, identifier and barcode, Go 1.27.4. A Gear's own dependencies go in
+# GODEBUG=inittrace=1 and no other environment variable on fuzzymatch, identifier and barcode, Go 1.27.4. A Gear's own dependencies go in
 # the Gear's init-allocations.txt. A package above its line fails until its reason is checked again.
 github.com/dlclark/regexp2/v2/syntax 192KiB the regex engine ogen/ogenregex uses for ECMA patterns Go's regexp cannot run; 105-141 KiB of Unicode category tables
 github.com/dlclark/regexp2/v2 2KiB the same regex engine; 1104 B
@@ -9,7 +9,7 @@ github.com/ogen-go/ogen/ogenregex 48KiB ogen's pattern converter; 37 KiB
 github.com/go-faster/yaml 32KiB YAML reader of ogen's runtime packages, which gearkit uses for the manifest; 25 KiB
 github.com/shopspring/decimal 24KiB decimal numbers in ogen's runtime packages; 16 KiB in 352 allocs
 github.com/go-faster/jx 8KiB the JSON encoder and decoder of ogen/json; 6 KiB
-go.opentelemetry.io/otel/trace 8KiB tracing interfaces the generated server takes as options; 7 KiB
+go.opentelemetry.io/otel/trace 1KiB tracing interfaces the generated server takes as options; 272 B
 go.opentelemetry.io/otel/semconv/v1%2e43%2e0 4KiB attribute keys of the generated server's spans; 2 KiB
 go.opentelemetry.io/otel/internal/global 1KiB the global tracer provider; 672 B
 go.opentelemetry.io/otel/codes 1KiB span status codes; 512 B

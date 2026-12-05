@@ -32,7 +32,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 
 ### 初始化时的分配
 
-构建 `cmd/gear-<名字>`，用 `GODEBUG=inittrace=1` 跑 `version`（启动、立刻退出），读每个包初始化时分配的字节数。Python 的 Gear 对应的是 `python -X importtime`，第一个 Python 的 Gear 出现时再加。
+构建 `cmd/gear-<名字>`，用 `GODEBUG=inittrace=1` 跑 `version`（启动、立刻退出），读每个包初始化时分配的字节数。环境里只给这一个变量：第一次读环境变量时 Go 把整个环境复制成一张表，记在最先读它的那个包头上，带着调用方的环境量，读数会随机器变（GitHub 的运行器上多出 13 KiB）。Python 的 Gear 对应的是 `python -X importtime`，第一个 Python 的 Gear 出现时再加。
 
 - **上限**：每个包 256 B；Gear 自己的 `gen/` 另加每个操作 512 B、契约里每个不同的 `pattern` 8 KiB。怎样定的（Go 1.27.4 实测）：`errors.New` 一个常量不分配（静态），包级的 `regexp.MustCompile(`\s`)` 最小也要 808 B、11 次，一个只有一项的 map 字面量约 340 B，所以 256 B 只留得下零头，建任何表、编译任何正则都超；ogen v1.27.0 生成的 `gen/` 在初始化时为每个操作建一个允许的头的 map（约 340 B），并编译契约里的每个 `pattern`（`^[A-Z]{2}$` 约 2.9 KiB，`^#[0-9A-Fa-f]{6}$` 约 4.5 KiB），没有推迟的选项（它的 `gen/_template/globals.tmpl`）：fuzzymatch 6 个操作 2048 B，identifier 17 个操作加一个 pattern 8656 B，barcode 2 个操作加一个 pattern 5536 B。
 - **Gear 自己的包**（模块路径下的，含 `gen/`）超了就报错，不能豁免：把它建的东西放进加载单位。

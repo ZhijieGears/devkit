@@ -1,6 +1,10 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -64,5 +68,41 @@ func TestShape(t *testing.T) {
 	c, err := shape([]byte(doc))
 	if err != nil || c != (contractShape{operations: 3, patterns: 2}) {
 		t.Errorf("%+v %v", c, err)
+	}
+}
+
+// The first os.Getenv copies the whole environment into a map, and inittrace counts that map against
+// whichever package's init reads the environment first, so a reading taken in the caller's environment
+// grows with the number of variables (13 KiB more on a GitHub runner than on a laptop).
+func TestInitTraceIgnoresTheCallersEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	src := "package main\n\nimport \"os\"\n\nvar v = os.Getenv(\"GEAR_NOT_SET\")\n\nfunc main() { _ = v }\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/envprobe\n\ngo 1.27\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "probe")
+	build := exec.Command("go", "build", "-o", bin, ".")
+	build.Dir = dir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v: %s", err, out)
+	}
+	for i := range 2000 {
+		t.Setenv(fmt.Sprintf("GEAR_FILLER_%d", i), strings.Repeat("x", 40))
+	}
+	trace, err := runInitTrace(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allocs, err := parseInitTrace(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range allocs {
+		if a.pkg == "main" && a.bytes > 1024 {
+			t.Fatalf("main allocates %d B at init in a 2000-variable environment: the reading depends on the caller's environment", a.bytes)
+		}
 	}
 }
