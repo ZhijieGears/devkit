@@ -83,9 +83,9 @@ functions:
 | `rewrite` | 要不要自己重写：`none` 不重写，或按 2.3 节第三步的哪一条：`slow`（最好的候选性能也明显不够）、`cheap`（重写的代价很低）、`flawed`（所有候选都有缺陷，而我们的没有）；`why` 必写。选中 `自己写` 而另有候选时不能是 `none` |
 | `data_sources` | 按国家或语言拆开的数据：每个国家（ISO 3166-1 两位）或语言（BCP 47）一条或几条来源 |
 | 读数 | `cases`、`ns`、`cpu`、`alloc`、`mem`、`gpu`、`vram`、`same` 与顶层的 `load` 由 gearbench 写（下面的 gearbench）：耗时至少两轮、轮数相同，`mem` 一轮；有读数就要有 `cases` |
-| `chosen`、`why` | 已发布的部分正好一个 `chosen`，它要有读数；其余每一行都写 `why`：没选的理由，没测的写明显落后的理由。没测的候选只要 `name`、`project` 与 `lang`，版本与许可知道就写 |
+| `chosen`、`why` | 已发布的部分正好一个 `chosen`，它要有读数；其余每一行都写 `why`：没选的理由，没测的写明显落后的理由。还在比的部分里没测的候选只要 `name`、`project` 与 `lang`；已发布的部分每个候选都要 `version` 与 `license` |
 
-已发布的部分，gearcheck 报出缺的每一项（`search` 或 `strong`、每个候选的 `fit` 与 `roles`、`reference`、`rewrite`、`delivery`）。查不出来的留给审查：五类找得全不全（由不知道名单的子代理核对，launchpad `gears/CLAUDE.md`）、按国家或语言拆开的部分有没有写 `data_sources` 与 `coverage`。
+已发布的部分，gearcheck 报出缺的每一项（`search` 或 `strong`、每个候选的 `version`、`license`、`fit` 与 `roles`、`reference`、`rewrite`、`delivery`）。查不出来的留给审查：五类找得全不全（由不知道名单的子代理核对，launchpad `gears/CLAUDE.md`）、按国家或语言拆开的部分有没有写 `data_sources` 与 `coverage`。
 
 ## commentcheck
 

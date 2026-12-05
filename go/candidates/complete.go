@@ -65,6 +65,9 @@ func (p Part) incomplete(gearLang string) []string {
 		if slices.Contains(c.Roles, "reference") {
 			references++
 		}
+		if c.Version == "" || c.License == "" {
+			add("%q lacks version or license (measured or not)", c.Name)
+		}
 		if c.Fit == nil {
 			add("%q lacks fit: extras, released, commits, license_use, deploy, vulns (coverage when the part is per country or language)", c.Name)
 		}

@@ -163,7 +163,7 @@ functions:
     - {own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], chosen: true}
     - {name: zint, project: https://example.com/zint, version: 2.16.0, lang: c, license: BSD-3-Clause, roles: [measured, reference], fit: {extras: 多 40 种码制, released: 2025-08-01, commits: 120, license_use: project, deploy: 经 cgo，要 C 工具链, vulns: none}, cases: 3/3, ns: [30, 31], cpu: [30, 31], alloc: [1, 1], mem: [9], why: 慢约 3 倍}
     - {name: zint, form: wasm, cases: 3/3, ns: [60, 61], cpu: [60, 61], alloc: [1, 1], mem: [90], why: 慢约 6 倍}
-    - {name: pubid, project: https://example.com/pubid, lang: ruby, roles: [blueprint], fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, why: 要另起 Ruby 进程，部署成本不相称}
+    - {name: pubid, project: https://example.com/pubid, version: 2.0.62, lang: ruby, license: BSD-2-Clause, roles: [blueprint], fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, why: 要另起 Ruby 进程，部署成本不相称}
     delivery: {candidate: zint, form: wasm, why: 嵌进 Go 先用 WASM}
 `
 
@@ -238,6 +238,7 @@ func TestIncompleteRecord(t *testing.T) {
 		"no sources":                {"      sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]\n", "", "search lacks the sources"},
 		"no fit":                    {"fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, ", "", `"pubid" lacks fit`},
 		"no roles":                  {"roles: [blueprint], ", "", `"pubid" lacks roles`},
+		"no version":                {"version: 2.0.62, ", "", `"pubid" lacks version or license`},
 		"measured without the role": {"roles: [measured, reference]", "roles: [reference]", `"zint" has readings but not the role measured`},
 		"the role without readings": {"roles: [blueprint]", "roles: [measured, blueprint]", `"pubid" has the role measured but no readings`},
 		"no reference":              {"roles: [measured, reference]", "roles: [measured]", "no candidate has the role reference"},
