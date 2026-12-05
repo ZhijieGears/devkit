@@ -180,6 +180,14 @@ func incomplete(t *testing.T, body string) ([]string, []string) {
 	return errs, f.Incomplete()
 }
 
+func TestNoReferenceWithWhy(t *testing.T) {
+	body := strings.Replace(complete, "roles: [measured, reference]", "roles: [measured]", 1)
+	body = strings.Replace(body, "    rewrite: {condition: flawed", "    no_reference: 会拆分的实现都要 .NET 或 JVM\n    rewrite: {condition: flawed", 1)
+	if errs, inc := incomplete(t, body); len(errs) != 0 || len(inc) != 0 {
+		t.Errorf("errors %q, incomplete %q", errs, inc)
+	}
+}
+
 func TestCompleteRecord(t *testing.T) {
 	errs, inc := incomplete(t, complete)
 	if len(errs) != 0 || len(inc) != 0 {
@@ -233,19 +241,20 @@ func TestRecordForm(t *testing.T) {
 
 func TestIncompleteRecord(t *testing.T) {
 	for name, tc := range map[string]struct{ from, to, want string }{
-		"a class left out":          {"      new: none\n", "", "search lacks new"},
-		"a language left out":       {"java: none, ", "", "search lacks best.java"},
-		"no sources":                {"      sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]\n", "", "search lacks the sources"},
-		"no fit":                    {"fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, ", "", `"pubid" lacks fit`},
-		"no roles and no reason":    {"roles: [blueprint], fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, why: 要另起 Ruby 进程，部署成本不相称}", "fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}}", `"pubid" plays no role and gives no reason`},
-		"no version":                {"version: 2.0.62, ", "", `"pubid" lacks version or license`},
-		"measured without the role": {"roles: [measured, reference]", "roles: [reference]", `"zint" has readings but not the role measured`},
-		"the role without readings": {"roles: [blueprint]", "roles: [measured, blueprint]", `"pubid" has the role measured but no readings`},
-		"no reference":              {"roles: [measured, reference]", "roles: [measured]", "no candidate has the role reference"},
-		"no rewrite":                {"    rewrite: {condition: flawed, why: 唯一的完整实现要 cgo}\n", "", "rewrite: the condition"},
-		"own chosen, no condition":  {"condition: flawed", "condition: none", "gives no condition"},
-		"delivered, no delivery":    {"    delivery: {candidate: zint, form: wasm, why: 嵌进 Go 先用 WASM}\n", "", "delivery does not say"},
-		"delivery form unmeasured":  {"delivery: {candidate: zint, form: wasm", "delivery: {candidate: zint, form: cgo", "no readings in that form"},
+		"a class left out":                {"      new: none\n", "", "search lacks new"},
+		"a language left out":             {"java: none, ", "", "search lacks best.java"},
+		"no sources":                      {"      sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]\n", "", "search lacks the sources"},
+		"no fit":                          {"fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, ", "", `"pubid" lacks fit`},
+		"no roles and no reason":          {"roles: [blueprint], fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, why: 要另起 Ruby 进程，部署成本不相称}", "fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}}", `"pubid" plays no role and gives no reason`},
+		"no version":                      {"version: 2.0.62, ", "", `"pubid" lacks version or license`},
+		"measured without the role":       {"roles: [measured, reference]", "roles: [reference]", `"zint" has readings but not the role measured`},
+		"the role without readings":       {"roles: [blueprint]", "roles: [measured, blueprint]", `"pubid" has the role measured but no readings`},
+		"no reference":                    {"roles: [measured, reference]", "roles: [measured]", "no candidate has the role reference"},
+		"no_reference beside a reference": {"    rewrite: {condition: flawed", "    no_reference: 没有能跑的实现\n    rewrite: {condition: flawed", "no_reference is given but"},
+		"no rewrite":                      {"    rewrite: {condition: flawed, why: 唯一的完整实现要 cgo}\n", "", "rewrite: the condition"},
+		"own chosen, no condition":        {"condition: flawed", "condition: none", "gives no condition"},
+		"delivered, no delivery":          {"    delivery: {candidate: zint, form: wasm, why: 嵌进 Go 先用 WASM}\n", "", "delivery does not say"},
+		"delivery form unmeasured":        {"delivery: {candidate: zint, form: wasm", "delivery: {candidate: zint, form: cgo", "no readings in that form"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			body := strings.Replace(complete, tc.from, tc.to, 1)

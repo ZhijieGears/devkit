@@ -63,6 +63,7 @@ type Part struct {
 	Rate        bool         `yaml:"rate,omitempty" json:"rate,omitempty"`
 	Provided    string       `yaml:"provided,omitempty" json:"provided,omitempty"`
 	Delivery    *Delivery    `yaml:"delivery,omitempty" json:"delivery,omitempty"`
+	NoReference string       `yaml:"no_reference,omitempty" json:"no_reference,omitempty"`
 	Rewrite     *Rewrite     `yaml:"rewrite,omitempty" json:"rewrite,omitempty"`
 	Data        []string     `yaml:"data,omitempty" json:"data,omitempty"`
 	DataSources []DataSource `yaml:"data_sources,omitempty" json:"data_sources,omitempty"`

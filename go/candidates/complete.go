@@ -85,8 +85,11 @@ func (p Part) incomplete(gearLang string) []string {
 			add("%q has the role measured but no readings", c.Name)
 		}
 	}
-	if libraries > 0 && references == 0 {
-		add("no candidate has the role reference: the best fit at least serves as the reference")
+	switch {
+	case libraries > 0 && references == 0 && p.NoReference == "":
+		add("no candidate has the role reference: the best fit at least serves as the reference, or no_reference says why none can run")
+	case references > 0 && p.NoReference != "":
+		add("no_reference is given but a candidate has the role reference")
 	}
 	if p.Rewrite == nil {
 		add("rewrite: the condition (none, slow, cheap, flawed) and why")
