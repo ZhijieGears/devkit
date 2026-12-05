@@ -1,0 +1,68 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+const trace = `init internal/bytealg @0 ms, 0 ms clock, 0 bytes, 0 allocs
+init unicode @0.1 ms, 0.02 ms clock, 13280 bytes, 20 allocs
+init example.com/lib @0.2 ms, 0 ms clock, 4096 bytes, 9 allocs
+init example.com/big @0.2 ms, 0 ms clock, 90000 bytes, 9 allocs
+init example.com/shared @0.2 ms, 0 ms clock, 3000 bytes, 9 allocs
+init example.com/small @0.2 ms, 0 ms clock, 256 bytes, 2 allocs
+init example.com/gear/gen @1.3 ms, 0 ms clock, 2048 bytes, 14 allocs
+init example.com/gear/ops @2.1 ms, 0.57 ms clock, 298936 bytes, 1558 allocs
+init example.com/gear/data @2.1 ms, 0 ms clock, 200 bytes, 1 allocs
+`
+
+func TestJudgeInit(t *testing.T) {
+	allocs, err := parseInitTrace(strings.NewReader(trace))
+	if err != nil || len(allocs) != 9 {
+		t.Fatalf("%v %v", allocs, err)
+	}
+	shared, err := parseExemptions("shared", strings.NewReader("# c\nexample.com/shared 4KiB ogen\nexample.com/unused 1KiB other Gears\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gear, err := parseExemptions("gear", strings.NewReader("example.com/big 64KiB tables\nexample.com/small 1KiB once big\nexample.com/gear/ops 1MiB mine\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := judgeInit(allocs, "example.com/gear", contractShape{operations: 6}, shared, gear)
+	want := []string{
+		"example.com/lib allocates 4096 B in 9 allocs at init, above 256 B: replace it, or give the reason in init-allocations.txt",
+		"example.com/big allocates 90000 B at init, more than the 65536 B its exemption allows: review the reason again",
+		"example.com/gear/ops allocates 298936 B in 1558 allocs at init, above its limit of 256 B: build it in a load unit instead (launchpad docs/platform/performance.md section 2)",
+		"init-allocations.txt: example.com/small no longer allocates more than 256 B at init (or is gone): remove its line",
+		"init-allocations.txt: example.com/gear/ops is the Gear's own package; its own packages cannot be exempted",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s", strings.Join(got, "\n"))
+	}
+	if got := judgeInit(allocs, "example.com/gear", contractShape{operations: 3}, shared, gear); !slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "example.com/gear/gen allocates 2048 B") }) {
+		t.Errorf("gen above 256 B + 3 × 512 B passed: %v", got)
+	}
+}
+
+func TestExemptionsNeedSizeAndReason(t *testing.T) {
+	for _, line := range []string{"example.com/a 4KiB", "example.com/a 4KB why", "example.com/a -1B why"} {
+		if _, err := parseExemptions("x", strings.NewReader(line)); err == nil {
+			t.Errorf("%q accepted", line)
+		}
+	}
+	if _, err := parseExemptions("x", strings.NewReader(string(initAllocationsShared))); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestShape(t *testing.T) {
+	doc := "paths:\n  /a: {post: {}, get: {}, parameters: []}\n  /b: {post: {}}\ncomponents:\n  schemas:\n" +
+		"    A: {type: string, pattern: '^[A-Z]{2}$'}\n    B: {type: string, pattern: '^[A-Z]{2}$', example: {pattern: x}}\n" +
+		"    C: {type: object, patternProperties: {'^x-': {type: string}}}\n"
+	c, err := shape([]byte(doc))
+	if err != nil || c != (contractShape{operations: 3, patterns: 2}) {
+		t.Errorf("%+v %v", c, err)
+	}
+}

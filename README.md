@@ -20,6 +20,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 | 契约里 JSON 的属性名与参数名都是 snake_case（`header` 参数是 HTTP 头的名字，不查；`example`、`default`、`enum` 与 `x-` 下面是数据，不查），每个不合的报出行号与路径（JSON Pointer） | 有 `contract/openapi.yaml` |
 | 模块整洁；govulncheck（只报代码真的调到的已知漏洞）；交出去的模块（`bench/` 以外）的依赖只许宽松的许可证（go-licenses；它认不出的依赖人工核对后按模块与版本登记在 [`licenses.txt`](go/cmd/gearcheck/licenses.txt)，换了版本要重新核对） | 改了 `go.mod` 或 `go.sum` |
 | 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式（`candidates` 包：字段、状态、读数的轮数、没选的写理由；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；有 `bench/list` 时，它打印的每个候选都要在 `candidates.yaml` 的同名部分里有同名的条目（`自己写` 对 `own: true`），全部不合的一起报出；每个 Go 模块的测试 | 每次 |
+| 初始化时分配的内存（launchpad `docs/platform/performance.md` 第 2 节，下面的“初始化时的分配”） | 有 `cmd/gear-<名字>/`，契约里已有操作 |
 | 竞态检测 | `-race`：只给有并发代码的仓库 |
 | 发布标签与契约的 `info.version` 一致 | `-tag` |
 
@@ -28,6 +29,15 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 - “整洁”与“生成的代码最新”比的是工具运行前后的文件，没提交的改动不算错。
 - 本机装了同一版本的 `golangci-lint` 就用它，否则 `go run`。
 - 有 `gearbench` 在量时先等它量完（共享它的锁）。
+
+### 初始化时的分配
+
+构建 `cmd/gear-<名字>`，用 `GODEBUG=inittrace=1` 跑 `version`（启动、立刻退出），读每个包初始化时分配的字节数。Python 的 Gear 对应的是 `python -X importtime`，第一个 Python 的 Gear 出现时再加。
+
+- **上限**：每个包 256 B；Gear 自己的 `gen/` 另加每个操作 512 B、契约里每个不同的 `pattern` 8 KiB。怎样定的（Go 1.27.4 实测）：`errors.New` 一个常量不分配（静态），包级的 `regexp.MustCompile(`\s`)` 最小也要 808 B、11 次，一个只有一项的 map 字面量约 340 B，所以 256 B 只留得下零头，建任何表、编译任何正则都超；ogen v1.27.0 生成的 `gen/` 在初始化时为每个操作建一个允许的头的 map（约 340 B），并编译契约里的每个 `pattern`（`^[A-Z]{2}$` 约 2.9 KiB，`^#[0-9A-Fa-f]{6}$` 约 4.5 KiB），没有推迟的选项（它的 `gen/_template/globals.tmpl`）：fuzzymatch 6 个操作 2048 B，identifier 17 个操作加一个 pattern 8656 B，barcode 2 个操作加一个 pattern 5536 B。
+- **Gear 自己的包**（模块路径下的，含 `gen/`）超了就报错，不能豁免：把它建的东西放进加载单位。
+- **别的包**（标准库不查）超过 256 B 的要有豁免：每个 Go 的 Gear 都带的（ogen 的运行时包与它们的依赖）列在 devkit 的 [`init-allocations.txt`](go/cmd/gearcheck/init-allocations.txt)，Gear 自己的依赖列在 Gear 根上的 `init-allocations.txt`。一行一个：包、最多允许分配多少（`512B`、`64KiB`、`2MiB`）、理由；`#` 开头是注释。超过它那一行的上限就报错，要重新核对理由；Gear 的文件里不再需要的行（包不再超、或不再链接）也报出来删掉。改这两个文件是改检查的豁免，先问维护者。
+- 契约还没有操作时骨架拒绝启动，这一步跳过。
 
 ## commentcheck
 

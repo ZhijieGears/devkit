@@ -36,6 +36,9 @@ var golangciConfig []byte
 //go:embed licenses.txt
 var licensesTxt []byte
 
+//go:embed init-allocations.txt
+var initAllocationsShared []byte
+
 type failure string
 
 func (f failure) Error() string { return string(f) }
@@ -229,6 +232,9 @@ func run(all bool, since string, race bool, tag string) ([]string, error) {
 	c.run("candidates.yaml is well formed (launchpad checks the function names against its catalog)", candidatesFile)
 	if benchlist.Exists(".") {
 		c.run("every candidate bench/list prints is in candidates.yaml under the same part and name", candidateNames)
+	}
+	if cmds, _ := filepath.Glob(filepath.Join("cmd", "gear-*")); len(cmds) > 0 {
+		c.run("what packages allocate at init (GODEBUG=inittrace=1; exemptions in init-allocations.txt)", initAllocations)
 	}
 	c.run("tests", func() error { return tests(mods, race) })
 	return c.failed, nil

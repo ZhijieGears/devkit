@@ -1,4 +1,3 @@
-// Package benchlist reads what a Gear's bench/list prints and checks it against candidates.yaml.
 package benchlist
 
 import (
@@ -42,13 +41,11 @@ func Parse(r io.Reader) ([]Candidate, error) {
 	return out, sc.Err()
 }
 
-// Exists reports whether the clone has a bench/list program.
 func Exists(clone string) bool {
 	_, err := os.Stat(filepath.Join(clone, "bench", "list"))
 	return err == nil
 }
 
-// Run runs go run ./list in the clone's bench module.
 func Run(clone string, parts []string) ([]Candidate, error) {
 	cmd := exec.Command("go", append([]string{"run", "./list"}, parts...)...)
 	cmd.Dir = filepath.Join(clone, "bench")
@@ -61,7 +58,6 @@ func Run(clone string, parts []string) ([]Candidate, error) {
 	return Parse(bytes.NewReader(out))
 }
 
-// Missing lists every candidate bench/list prints that candidates.yaml lacks under the same part and name.
 func Missing(f *candidates.File, listed []Candidate) []string {
 	parts := map[string]map[string]bool{}
 	for _, ps := range f.Functions {
@@ -86,7 +82,6 @@ func Missing(f *candidates.File, listed []Candidate) []string {
 	return out
 }
 
-// Check runs bench/list for the parts and returns what candidates.yaml lacks.
 func Check(clone string, parts []string) ([]Candidate, []string, error) {
 	listed, err := Run(clone, parts)
 	if err != nil {

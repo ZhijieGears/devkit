@@ -55,7 +55,6 @@ type Candidate struct {
 	Note    string   `yaml:"note,omitempty" json:"note,omitempty"`
 }
 
-// OwnName is the name bench/list prints and gearbench writes for the Gear's own implementation.
 const OwnName = "自己写"
 
 func (c Candidate) ListedName() string {
