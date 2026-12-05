@@ -281,6 +281,40 @@ func TestListedWithReasonNeedsNoRole(t *testing.T) {
 	}
 }
 
+// Parts compared by recognition rate (blurred or tilted inputs no implementation reads in full) are strong enough
+// when the chosen implementation reads the most of the measured candidates, within 2% of the cases (launchpad
+// docs/platform/gears.md section 2.3).
+func TestStrongByRecognitionRate(t *testing.T) {
+	strong := strings.Replace(complete, "    search:\n", "    rate: true\n    strong: 读对的最多，每张图 10 ms、常驻 8 MB\n    search:\n", 1)
+	f := mustRead(t, strong)
+	p := &f.Functions["读取"][0]
+	p.Search = nil
+	for i := range p.Candidates {
+		if p.Candidates[i].Cases != "" {
+			p.Candidates[i].Cases = "60/100"
+		}
+	}
+	chosen := -1
+	for i, c := range p.Candidates {
+		if c.Chosen {
+			chosen = i
+		}
+	}
+	p.Candidates[chosen].Cases = "80/100"
+	if inc := f.Incomplete(); len(inc) != 0 {
+		t.Errorf("a rate part whose choice reads the most: %v", inc)
+	}
+	for i := range p.Candidates {
+		if i != chosen && p.Candidates[i].Cases != "" {
+			p.Candidates[i].Cases = "83/100"
+			break
+		}
+	}
+	if inc := strings.Join(f.Incomplete(), "\n"); !strings.Contains(inc, "reads fewer") {
+		t.Errorf("a rate part whose choice reads 3%% fewer than another: %q", inc)
+	}
+}
+
 func TestNoSearch(t *testing.T) {
 	f := mustRead(t, complete)
 	f.Functions["读取"][0].Search = nil

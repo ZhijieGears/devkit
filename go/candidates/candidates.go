@@ -59,6 +59,7 @@ type Part struct {
 	Refs        []Ref        `yaml:"refs,omitempty" json:"refs,omitempty"`
 	Search      *Search      `yaml:"search,omitempty" json:"search,omitempty"`
 	Strong      string       `yaml:"strong,omitempty" json:"strong,omitempty"`
+	Rate        bool         `yaml:"rate,omitempty" json:"rate,omitempty"`
 	Delivery    *Delivery    `yaml:"delivery,omitempty" json:"delivery,omitempty"`
 	Rewrite     *Rewrite     `yaml:"rewrite,omitempty" json:"rewrite,omitempty"`
 	DataSources []DataSource `yaml:"data_sources,omitempty" json:"data_sources,omitempty"`

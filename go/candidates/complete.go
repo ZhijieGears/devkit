@@ -100,8 +100,17 @@ func (p Part) incomplete(gearLang string) []string {
 		add("delivery chooses %s for %q, which has no readings in that form", p.Delivery.Form, p.Delivery.Candidate)
 	}
 	if p.Strong != "" && chosen != nil {
-		var passed, total int
-		if _, err := fmt.Sscanf(chosen.Cases, "%d/%d", &passed, &total); err != nil || passed != total {
+		passed, total, ok := cases(chosen.Cases)
+		switch {
+		case !ok:
+			add("strong needs the cases of the chosen implementation (cases %q)", chosen.Cases)
+		case p.Rate:
+			for _, c := range p.Candidates {
+				if n, t, ok := cases(c.Cases); ok && t == total && (n-passed)*50 > total {
+					add("strong: the chosen implementation reads fewer than %q (%d against %d of %d; more than 2%% of the cases)", c.ListedName(), passed, n, total)
+				}
+			}
+		case passed != total:
 			add("strong needs the chosen implementation to pass every case (cases %q)", chosen.Cases)
 		}
 	}
@@ -115,4 +124,10 @@ func (p Part) hasForm(name, form string) bool {
 		}
 	}
 	return false
+}
+
+// cases reads "passed/total".
+func cases(s string) (passed, total int, ok bool) {
+	_, err := fmt.Sscanf(s, "%d/%d", &passed, &total)
+	return passed, total, err == nil && total > 0
 }
