@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRunsAddTheSameCaseComparisonsOfTheCandidatesNamedForIt(t *testing.T) {
@@ -100,4 +101,23 @@ func (f fakeUnits) Load(name string) error {
 	f.loaded[name]++
 	kept = append(kept, make([]byte, 1<<20))
 	return nil
+}
+
+func TestFootprintPasses(t *testing.T) {
+	for _, tc := range []struct {
+		onePass time.Duration
+		want    int
+	}{
+		{0, 100},
+		{time.Microsecond, 100},
+		{10 * time.Millisecond, 100},
+		{20 * time.Millisecond, 50},
+		{100 * time.Millisecond, 10},
+		{400 * time.Millisecond, 3},
+		{2 * time.Second, 3},
+	} {
+		if got := footprintPasses(tc.onePass); got != tc.want {
+			t.Errorf("footprintPasses(%v) = %d, want %d", tc.onePass, got, tc.want)
+		}
+	}
 }
