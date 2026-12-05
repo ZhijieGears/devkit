@@ -230,7 +230,7 @@ func readRounds(dir string) ([]round, error) {
 	}
 	var rounds []round
 	for _, p := range files {
-		f, err := os.Open(p)
+		f, err := os.Open(p) //nolint:gosec // reads the files of the repository it is run in, as designed
 		if err != nil {
 			return nil, err
 		}

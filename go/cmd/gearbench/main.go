@@ -100,7 +100,7 @@ func run(rounds, count int, write, name string, quiet float64, load bool, parts 
 	if readings == nil && loaded == nil {
 		return fmt.Errorf("%s has no readings", dir)
 	}
-	if err := os.WriteFile("candidates.yaml", doc, 0o644); err != nil {
+	if err := os.WriteFile("candidates.yaml", doc, 0o600); err != nil { //nolint:gosec // writes candidates.yaml of the repository it is run in, as designed
 		return err
 	}
 	fmt.Printf("readings of %s written to candidates.yaml:\n", dir)
@@ -128,7 +128,7 @@ func measureLoad(w io.Writer, bin string, units []string, count int) error {
 	}
 	for _, args := range runs {
 		for range count {
-			cmd := exec.Command(bin, args...)
+			cmd := exec.Command(bin, args...) //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 			cmd.Dir, cmd.Stderr = "bench", os.Stderr
 			out, err := cmd.Output()
 			if err != nil {
@@ -143,7 +143,7 @@ func measureLoad(w io.Writer, bin string, units []string, count int) error {
 }
 
 func goIn(dir string, env []string, args ...string) *exec.Cmd {
-	cmd := exec.Command("go", args...)
+	cmd := exec.Command("go", args...) //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stderr = os.Stderr
@@ -185,7 +185,7 @@ func powerProfile() string {
 
 func setPower(p string) {
 	if p != "" {
-		if err := exec.Command("powerprofilesctl", "set", p).Run(); err != nil {
+		if err := exec.Command("powerprofilesctl", "set", p).Run(); err != nil { //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 			fmt.Fprintln(os.Stderr, "gearbench: powerprofilesctl set", p+":", err)
 		}
 	}
@@ -218,7 +218,7 @@ func measure(cands []Candidate, parts []string, load bool, rounds, count int, na
 		name = time.Now().UTC().Format("2006-01-02") + "-" + strings.TrimSpace(string(commit))
 	}
 	dir := filepath.Join("bench", "results", name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
 	bin, err := os.MkdirTemp("", "gearbench")
@@ -245,7 +245,7 @@ func measure(cands []Candidate, parts []string, load bool, rounds, count int, na
 		if err := goIn("bench", nil, "build", "-o", filepath.Join(bin, "load"), "./load").Run(); err != nil {
 			return "", fmt.Errorf("build bench/load: %w", err)
 		}
-		list := exec.Command(filepath.Join(bin, "load"), "list")
+		list := exec.Command(filepath.Join(bin, "load"), "list") //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 		list.Dir, list.Stderr = "bench", os.Stderr
 		out, err := list.Output()
 		if err != nil {
@@ -273,7 +273,7 @@ func measure(cands []Candidate, parts []string, load bool, rounds, count int, na
 			return "", err
 		}
 		path := filepath.Join(dir, fmt.Sprintf("round-%d.txt", r))
-		f, err := os.Create(path)
+		f, err := os.Create(path) //nolint:gosec // reads the files of the repository it is run in, as designed
 		if err != nil {
 			return "", err
 		}
@@ -294,7 +294,7 @@ func measure(cands []Candidate, parts []string, load bool, rounds, count int, na
 			}
 		}
 		for _, p := range programs {
-			fp := exec.Command(filepath.Join(bin, p))
+			fp := exec.Command(filepath.Join(bin, p)) //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 			fp.Dir = "bench"
 			fp.Stderr = os.Stderr
 			out, err := fp.Output()

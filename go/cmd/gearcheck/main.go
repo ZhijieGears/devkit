@@ -96,7 +96,7 @@ func unjoin(err error) []error {
 func step(name string) { fmt.Printf("\n== %s\n", name) }
 
 func sh(dir string, name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -106,7 +106,7 @@ func sh(dir string, name string, args ...string) error {
 }
 
 func out(dir string, name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -137,7 +137,7 @@ func changedFiles(all bool, since string) ([]string, error) {
 		}
 		since = base
 	}
-	if exec.Command("git", "cat-file", "-e", since+"^{commit}").Run() != nil {
+	if exec.Command("git", "cat-file", "-e", since+"^{commit}").Run() != nil { //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 		fmt.Printf("%s is not a commit here: every step runs\n", since)
 		return nil, nil
 	}
@@ -164,7 +164,7 @@ func digest(pathspecs ...string) (string, error) {
 	}
 	h := sha256.New()
 	for _, p := range lines(s) {
-		b, err := os.ReadFile(p)
+		b, err := os.ReadFile(p) //nolint:gosec // reads the files of the repository it is run in, as designed
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}

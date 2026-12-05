@@ -248,7 +248,7 @@ func initAllocations() error {
 	if err := sh(".", "go", "build", "-o", bin, "./"+filepath.ToSlash(cmds[0])); err != nil {
 		return err
 	}
-	cmd := exec.Command(bin, "version")
+	cmd := exec.Command(bin, "version") //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 	cmd.Env = append(os.Environ(), "GODEBUG=inittrace=1")
 	var trace bytes.Buffer
 	cmd.Stderr = &trace

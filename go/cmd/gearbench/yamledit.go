@@ -141,7 +141,7 @@ func setLoad(doc []byte, l *candidates.Load) ([]byte, error) {
 	if start < 0 {
 		start = slices.Index(lines, "functions:")
 		if start < 0 {
-			return nil, errors.New("candidates.yaml has no top-level functions:")
+			return nil, errors.New("candidates.yaml has no top-level functions key")
 		}
 		end = start
 	} else if end < 0 {

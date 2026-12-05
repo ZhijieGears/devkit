@@ -47,7 +47,7 @@ func Exists(clone string) bool {
 }
 
 func Run(clone string, parts []string) ([]Candidate, error) {
-	cmd := exec.Command("go", append([]string{"run", "./list"}, parts...)...)
+	cmd := exec.Command("go", append([]string{"run", "./list"}, parts...)...) //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 	cmd.Dir = filepath.Join(clone, "bench")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

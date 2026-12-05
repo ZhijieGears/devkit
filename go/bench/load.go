@@ -67,5 +67,9 @@ func measureLoad(load func() error) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("ns %d cpu %d heap_bytes %d", wall.Nanoseconds(), cpu.Nanoseconds(), max(0, int64(h1)-int64(h0))), nil
+	var grown uint64
+	if h1 > h0 {
+		grown = h1 - h0
+	}
+	return fmt.Sprintf("ns %d cpu %d heap_bytes %d", wall.Nanoseconds(), cpu.Nanoseconds(), grown), nil
 }

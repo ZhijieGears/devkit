@@ -89,6 +89,7 @@ func (w *nameWalker) walk(n *yaml.Node, path []string) {
 			}
 			w.walk(v, p)
 		}
+	case yaml.ScalarNode, yaml.AliasNode, yaml.StreamNode:
 	}
 }
 

@@ -186,7 +186,7 @@ func (c Candidate) measurementProblem(released bool) string {
 
 func Read(clone string, functions []string) (*File, []string) {
 	path := filepath.Join(clone, "candidates.yaml")
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // reads the files of the repository it is run in, as designed
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

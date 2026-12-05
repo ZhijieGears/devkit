@@ -150,7 +150,7 @@ func cgoPreamble(f *ast.File) *ast.CommentGroup {
 }
 
 func scan(p string, hash bool) ([]comment, error) {
-	b, err := os.ReadFile(p)
+	b, err := os.ReadFile(p) //nolint:gosec // reads the files of the repository it is run in, as designed
 	if err != nil {
 		return nil, err
 	}
@@ -186,9 +186,10 @@ func scan(p string, hash bool) ([]comment, error) {
 			}
 			j := i + len(q)
 			for j < len(src) && !strings.HasPrefix(src[j:], q) {
-				if src[j] == '\\' {
+				switch src[j] {
+				case '\\':
 					j++
-				} else if src[j] == '\n' {
+				case '\n':
 					line++
 					lineStart = j + 1
 				}
@@ -201,7 +202,7 @@ func scan(p string, hash bool) ([]comment, error) {
 				end = len(src) - i
 			}
 			alone := strings.TrimSpace(src[lineStart:i]) == ""
-			if !(hash && line == 1 && strings.HasPrefix(src[i:], "#!")) {
+			if !hash || line != 1 || !strings.HasPrefix(src[i:], "#!") {
 				add(line, strings.TrimLeft(src[i:i+end], "/#!"), alone)
 			}
 			i += end - 1
