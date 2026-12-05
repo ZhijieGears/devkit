@@ -158,9 +158,15 @@ type Rounds struct {
 	VRAM  []int64 `yaml:"vram,omitempty" json:"vram,omitempty"`
 }
 
+func (r Rounds) empty() bool {
+	return len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0
+}
+
+func (c Candidate) run() bool { return c.Cases != "" || !c.Rounds.empty() }
+
 func (c Candidate) measurementProblem(released bool) string {
 	r := c.Rounds
-	if len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0 {
+	if r.empty() {
 		if c.Chosen && released {
 			return "chosen without readings"
 		}
@@ -243,8 +249,13 @@ func Read(clone string, functions []string) (*File, []string) {
 				if c.Lang == "" {
 					errs = append(errs, fmt.Sprintf("%s: candidate needs a lang (any language)", label))
 				}
-				if !c.Own && (c.Name == "" || c.Project == "" || c.Version == "" || c.License == "") {
+				switch {
+				case !c.Own && c.run() && (c.Name == "" || c.Project == "" || c.Version == "" || c.License == ""):
 					errs = append(errs, label+": a library candidate needs name, project, version and license")
+				case !c.Own && !c.run() && (c.Name == "" || c.Project == ""):
+					errs = append(errs, label+": a library candidate not run needs name and project (version and license if known)")
+				case !c.Own && !c.run() && (c.Why == "" || c.Chosen):
+					errs = append(errs, fmt.Sprintf("%s: %q is not run: it needs the why that rules it out, and cannot be chosen", label, c.Name))
 				}
 				if !c.Chosen && c.Why == "" && p.Status == "已发布" {
 					errs = append(errs, fmt.Sprintf("%s: %q not chosen without a why", label, c.Name))

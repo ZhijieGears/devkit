@@ -51,7 +51,7 @@ func TestWithoutTheCatalog(t *testing.T) {
 }
 
 func TestWhyOnlyOnceReleased(t *testing.T) {
-	inProgress := strings.Replace(strings.Replace(good, "status: 已发布", "status: 进行中", 1), ", why: 要另起进程", "", 1)
+	inProgress := strings.Replace(strings.Replace(good, "status: 已发布", "status: 进行中", 1), ", why: 要另起进程", ", cases: 1/3", 1)
 	if errs := read(t, inProgress, nil); len(errs) != 0 {
 		t.Errorf("a part still being measured needs no why yet: %v", errs)
 	}
@@ -70,6 +70,28 @@ func TestCasesBeforeReadings(t *testing.T) {
 	noCases := strings.Replace(good, "cases: 3/3, ", "", 1)
 	if errs := strings.Join(read(t, noCases, nil), "\n"); !strings.Contains(errs, "readings without cases") {
 		t.Errorf("readings without cases: %q", errs)
+	}
+}
+
+func TestCandidatesNotRun(t *testing.T) {
+	inProgress := strings.Replace(good, "status: 已发布", "status: 进行中", 1)
+	zxing := "{name: zxing, project: https://github.com/zxing/zxing, lang: java, why: 从 Go 调要另起 JVM 进程}"
+	ok := strings.Replace(inProgress, "    - {name: pubid", "    - "+zxing+"\n    - {name: pubid", 1)
+	if errs := read(t, ok, nil); len(errs) != 0 {
+		t.Errorf("a candidate ruled out without running it: %v", errs)
+	}
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"no why":          {", why: 从 Go 调要另起 JVM 进程}", "}", "needs the why"},
+		"chosen":          {"lang: java,", "lang: java, chosen: true,", "cannot be chosen"},
+		"no project":      {"project: https://github.com/zxing/zxing, ", "", "needs name and project"},
+		"run, no version": {"lang: java,", "lang: java, cases: 1/3,", "needs name, project, version and license"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			errs := read(t, strings.Replace(ok, tc.from, tc.to, 1), nil)
+			if !strings.Contains(strings.Join(errs, "\n"), tc.want) {
+				t.Errorf("errors %q do not mention %q", errs, tc.want)
+			}
+		})
 	}
 }
 

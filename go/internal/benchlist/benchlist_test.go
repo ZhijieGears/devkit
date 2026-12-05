@@ -12,7 +12,7 @@ import (
 
 func TestMissing(t *testing.T) {
 	dir := t.TempDir()
-	doc := "lang: go\nfunctions:\n  f:\n    - part: a\n      status: 进行中\n      candidates:\n        - {own: true, lang: go}\n        - {name: lib, project: https://x, version: v1, lang: go, license: MIT}\n"
+	doc := "lang: go\nfunctions:\n  f:\n    - part: a\n      status: 进行中\n      candidates:\n        - {own: true, lang: go}\n        - {name: lib, project: https://x, version: v1, lang: go, license: MIT, cases: 1/1}\n"
 	if err := os.WriteFile(filepath.Join(dir, "candidates.yaml"), []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
