@@ -132,7 +132,6 @@ func (p Part) hasForm(name, form string) bool {
 	return false
 }
 
-// cases reads "passed/total".
 func cases(s string) (passed, total int, ok bool) {
 	_, err := fmt.Sscanf(s, "%d/%d", &passed, &total)
 	return passed, total, err == nil && total > 0

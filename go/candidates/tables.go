@@ -28,8 +28,6 @@ var (
 	langPackage    = regexp.MustCompile(`^(.+)-lang-([a-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)$`)
 )
 
-// Tables reads the data packages and provided tables of the gear.yaml in clone and groups the packages into tables. It returns nil without an
-// error when the clone has no gear.yaml.
 func Tables(clone string) (map[string]Table, error) {
 	path := filepath.Join(clone, "gear.yaml")
 	b, err := os.ReadFile(path) //nolint:gosec // reads the files of the repository it is run in, as designed
@@ -62,7 +60,9 @@ func Tables(clone string) (map[string]Table, error) {
 			tables[g[1]] = t
 		} else {
 			name := strings.TrimSuffix(d.Name, "-common")
-			tables[name] = tables[name]
+			if _, ok := tables[name]; !ok {
+				tables[name] = Table{}
+			}
 		}
 	}
 	for _, p := range m.Provided {
@@ -76,8 +76,6 @@ func Tables(clone string) (map[string]Table, error) {
 	return tables, nil
 }
 
-// dataProblems checks the parts' data against the tables of gear.yaml: every table a part names exists, and every
-// table is named by a part, so each package's coverage shows under the part that reads it.
 func dataProblems(f *File, tables map[string]Table, path string) []string {
 	var errs []string
 	named := map[string]bool{}
