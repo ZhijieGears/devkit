@@ -69,7 +69,7 @@ func TestNamed(t *testing.T) {
 	for _, s := range []string{
 		"see https://example.org/x",
 		"ISO 6346 letter values", "GB/T 2260 codes", "IATA: modulo 7", "ICAO 9303-3 check digit", "RFC 9457 problem",
-		"Orden EHA/451/2008", "Real Decreto 1065/2007", "annex XVIII", "table 3", "section 5",
+		"Orden EHA/451/2008", "Real Decreto 1065/2007", "annex XVIII", "annex B.4", "Annex A", "Appendix C", "table 3", "section 5",
 		"《出入境证件简明手册》", "公安部的规则", "国家移民管理局的通知",
 		"python-stdnum 2.2", "as java.math.BigDecimal.round of Java 25 does", "C++ 20 rules", "Go 1.27: init runs first", "ogen v1.27.0", "mavolin/standards v1.0.2",
 		"measured 0.25 µs", "about 18 ns", "20% slower", "64 KiB", "2.7× slower",
@@ -81,7 +81,7 @@ func TestNamed(t *testing.T) {
 	}
 	for _, s := range []string{
 		"Foo returns a value.", "Checks the value and returns the result.", "Keeps a value in storage so the view looks the same.",
-		"the second letter is never a vowel", "loop over the parts", "Go 4 times", "returns 25 values",
+		"the second letter is never a vowel", "loop over the parts", "Go 4 times", "returns 25 values", "the appendix holds data",
 	} {
 		if named(s) {
 			t.Errorf("%q: taken as a source", s)

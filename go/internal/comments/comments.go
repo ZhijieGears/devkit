@@ -23,7 +23,7 @@ type comment struct {
 var sources = []*regexp.Regexp{
 	regexp.MustCompile(`https?://`),
 	regexp.MustCompile(`\b(ISO|IEC|EN|GB|GB/T|GA|JIS|ANSI|ICAO|IATA|UPU|ITU|ITU-T|RFC|ECMA|W3C|WHATWG|IEEE|NIST|FIPS|PCI|EMVCo|SWIFT|BOE|RGV|PRADO|ETSI|IETF|OWASP|CVE|GS1|UNECE|CEN)\b(:|[\s/-]*[0-9A-Z])`),
-	regexp.MustCompile(`\b(Orden|Real Decreto|Ley|Reglamento|Decreto|Regulation \(EU\)|Directive \(EU\))\b|\b([Aa]nnex|[Tt]able|[Ss]ection|§)\s*[0-9IVXL(]`),
+	regexp.MustCompile(`\b(Orden|Real Decreto|Ley|Reglamento|Decreto|Regulation \(EU\)|Directive \(EU\))\b|\b([Aa]nnex|[Tt]able|[Ss]ection|§)\s*[0-9IVXL(]|\b([Aa]nnex|[Aa]ppendix)\s+[A-Z](\.\d|\b)`),
 	regexp.MustCompile(`《[^》]+》|第\s*\d+\s*[号条节款表]|公安部|国务院|国家\p{Han}{2,8}局`),
 	regexp.MustCompile(`\b[A-Za-z][\w.+/-]*[ @]v?\d+\.\d+(\.\d+)?\b`),
 	regexp.MustCompile(`\b(Java( SE)?|Python|Rust|Kotlin|Swift|Ruby|PHP|Perl|Lua|Scala|Dart|Erlang|Elixir|Haskell|OCaml|Zig|Julia|Fortran|COBOL|TypeScript|JavaScript|ECMAScript|Node\.js|C\+\+|C#) \d+\b`),
