@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ZhijieGears/devkit/go/internal/benchlist"
 	"github.com/ZhijieGears/devkit/go/internal/machinelock"
 )
 
@@ -104,16 +105,15 @@ func goIn(dir string, env []string, args ...string) *exec.Cmd {
 func partsEnv(parts []string) []string { return []string{"PARTS=" + strings.Join(parts, "\n")} }
 
 func listCandidates(parts []string) ([]Candidate, error) {
-	out, err := goIn("bench", nil, append([]string{"run", "./list"}, parts...)...).Output()
-	if err != nil {
-		return nil, fmt.Errorf("go run ./list in bench/: %w", err)
-	}
-	cands, err := parseList(bytes.NewReader(out))
+	cands, missing, err := benchlist.Check(".", parts)
 	if err != nil {
 		return nil, err
 	}
 	if len(cands) == 0 {
 		return nil, errors.New("bench/list printed no candidates")
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("candidates.yaml lacks what bench/list prints; add the entries (name, project, version, lang, license) before measuring:\n  %s", strings.Join(missing, "\n  "))
 	}
 	return cands, nil
 }

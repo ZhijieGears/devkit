@@ -19,7 +19,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 | 生成的代码与契约一致；契约与上一次发布比没有破坏性改动，除非升了主版本（oasdiff） | 有 `contract/openapi.yaml`，且改了 `contract/`、`gen/` 或依赖 |
 | 契约里 JSON 的属性名与参数名都是 snake_case（`header` 参数是 HTTP 头的名字，不查；`example`、`default`、`enum` 与 `x-` 下面是数据，不查），每个不合的报出行号与路径（JSON Pointer） | 有 `contract/openapi.yaml` |
 | 模块整洁；govulncheck（只报代码真的调到的已知漏洞）；交出去的模块（`bench/` 以外）的依赖只许宽松的许可证（go-licenses；它认不出的依赖人工核对后按模块与版本登记在 [`licenses.txt`](go/cmd/gearcheck/licenses.txt)，换了版本要重新核对） | 改了 `go.mod` 或 `go.sum` |
-| 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式（`candidates` 包：字段、状态、读数的轮数、没选的写理由；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；每个 Go 模块的测试 | 每次 |
+| 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式（`candidates` 包：字段、状态、读数的轮数、没选的写理由；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；有 `bench/list` 时，它打印的每个候选都要在 `candidates.yaml` 的同名部分里有同名的条目（`自己写` 对 `own: true`），全部不合的一起报出；每个 Go 模块的测试 | 每次 |
 | 竞态检测 | `-race`：只给有并发代码的仓库 |
 | 发布标签与契约的 `info.version` 一致 | `-tag` |
 
@@ -55,6 +55,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/resu
 - **机器安静才量**：每轮开始前看别的程序（全机的 CPU 减去这次测量自己起的进程）5 秒内平均用了多少核，超过 `-quiet`（默认 0.5 核：机器常驻的远程桌面与桌面环境约 0.3 核，编译、测试一来就是一两个核）就等，每分钟报一次最忙的进程；一轮量完再算这一轮里别的程序用了多少，超过就作废重量，用量记在这一轮原始输出的最后一行。所以不用停下别的会话，空下来时自然会量。
 - **电源模式**：开始时记下原来的模式、切到 performance，结束时（包括被 Ctrl-C 或 SIGTERM 停下）切回去；没有 `powerprofilesctl` 的机器不切。
 - **轮次**：默认两轮（`-rounds`），每轮每个候选跑 5 次取中位数（`-count`）；每轮的原始输出写在 `bench/results/<日期>-<提交>/round-N.txt`（`-name` 改名），开头记电源模式、Go 版本、CPU、内核、提交与时间。
+- **先核对再量**：开始前跑 `bench/list`，要量的候选在 `candidates.yaml` 里缺条目就报出全部、不开始（与 gearcheck 的核对是同一个）。
 - **写回**：每个候选的读数按轮记成 `ns`、`cpu`、`alloc`、`mem` 的列表，用例通过数记成 `cases`；只改这个候选那一行里的这几项，文件其余部分逐字节不变。`candidates.yaml` 里还没有这个候选的条目时报错，先写好它的名字、项目、版本、语言与许可。不带部分名的 `-write` 只写那次测过的部分。
 
 Gear 的 `bench/` 模块按这些约定写，`gearbench` 才认得：

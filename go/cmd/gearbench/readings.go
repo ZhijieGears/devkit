@@ -11,40 +11,19 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ZhijieGears/devkit/go/candidates"
+	"github.com/ZhijieGears/devkit/go/internal/benchlist"
 )
 
-type Candidate struct {
-	Part, Name, Footprint string
-	Index                 int
-}
+type Candidate = benchlist.Candidate
 
 type Reading struct {
 	Cases               string
 	NS, CPU, Alloc, Mem []int64
 }
 
-const own = "自己写"
-
-func parseList(r io.Reader) ([]Candidate, error) {
-	var out []Candidate
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		line := sc.Text()
-		if line == "" {
-			continue
-		}
-		f := strings.Split(line, "\t")
-		if len(f) != 4 {
-			return nil, fmt.Errorf("list: %q is not part, index, candidate and footprint separated by tabs", line)
-		}
-		i, err := strconv.Atoi(f[1])
-		if err != nil {
-			return nil, fmt.Errorf("list: %q: index: %w", line, err)
-		}
-		out = append(out, Candidate{Part: f[0], Index: i, Name: f[2], Footprint: f[3]})
-	}
-	return out, sc.Err()
-}
+const own = candidates.OwnName
 
 var (
 	benchLine = regexp.MustCompile(`^Benchmark\w+/(\S+)/c(\d+)-\d+\s`)

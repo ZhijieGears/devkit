@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/ZhijieGears/devkit/go/candidates"
+	"github.com/ZhijieGears/devkit/go/internal/benchlist"
 	"github.com/ZhijieGears/devkit/go/internal/comments"
 	"github.com/ZhijieGears/devkit/go/internal/machinelock"
 )
@@ -226,6 +227,9 @@ func run(all bool, since string, race bool, tag string) ([]string, error) {
 	c.run("lint and format (golangci.yml)", func() error { return lint(mods) })
 	c.run("comments name their source (commentcheck)", commentSources)
 	c.run("candidates.yaml is well formed (launchpad checks the function names against its catalog)", candidatesFile)
+	if benchlist.Exists(".") {
+		c.run("every candidate bench/list prints is in candidates.yaml under the same part and name", candidateNames)
+	}
 	c.run("tests", func() error { return tests(mods, race) })
 	return c.failed, nil
 }
@@ -392,6 +396,20 @@ func candidatesFile() error {
 			fmt.Println(e)
 		}
 		return failure(fmt.Sprintf("%d problems in candidates.yaml", len(errs)))
+	}
+	return nil
+}
+
+func candidateNames() error {
+	_, missing, err := benchlist.Check(".", nil)
+	if err != nil {
+		return err
+	}
+	for _, m := range missing {
+		fmt.Println(m)
+	}
+	if len(missing) > 0 {
+		return failure(fmt.Sprintf("%d candidates of bench/list are not in candidates.yaml", len(missing)))
 	}
 	return nil
 }
