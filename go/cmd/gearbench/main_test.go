@@ -75,3 +75,79 @@ func TestSummariseTakesMediansAndHeapAboveBaseline(t *testing.T) {
 		t.Error("a candidate missing from the rounds was not reported")
 	}
 }
+
+const sameRound = `BenchmarkX/p/c0-12 	1 	0 ns/op 	10.0 B/value 	20.0 cpu-ns/value 	30.0 ns/value
+BenchmarkX/p/c1-12 	1 	0 ns/op 	11.0 B/value 	21.0 cpu-ns/value 	31.0 ns/value
+BenchmarkX/p/c0on1-12 	1 	0 ns/op 	12.0 B/value 	22.0 cpu-ns/value 	32.0 ns/value
+BenchmarkX/p/c1on1-12 	1 	0 ns/op 	13.0 B/value 	23.0 cpu-ns/value 	33.0 ns/value
+footprint baseline heap_bytes 100
+footprint own heap_bytes 150
+footprint lib heap_bytes 120
+load-all ns 900 cpu 950 heap_bytes 5000
+load-all ns 1100 cpu 1150 heap_bytes 5000
+load-all ns 1000 cpu 1050 heap_bytes 5000
+load-unit country-ES ns 70 cpu 80 heap_bytes 300
+load-unit a ns 10 cpu 20 heap_bytes 0
+`
+
+func TestSameCaseReadings(t *testing.T) {
+	r, err := parseRound(strings.NewReader(sameRound))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cands := []Candidate{{Part: "p", Index: 0, Name: own, Footprint: "own"}, {Part: "p", Index: 1, Name: "lib", Footprint: "lib"}}
+	got, err := summarise(cands, []round{r, r}, map[[2]string]string{{"p", own}: "3/3", {"p", "lib"}: "2/3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := got[[2]string{"p", "lib"}].Same
+	if s == nil || s.NS[0] != 33 || s.CPU[1] != 23 || s.Alloc[0] != 13 || s.Own.NS[0] != 32 || s.Own.Alloc[1] != 12 || got[[2]string{"p", own}].Same != nil {
+		t.Errorf("same = %+v", s)
+	}
+	missing, _ := parseRound(strings.NewReader(strings.ReplaceAll(sameRound, "c0on1", "c0")))
+	if _, err := summarise(cands, []round{missing, missing}, map[[2]string]string{{"p", "lib"}: "2/3"}); err == nil || !strings.Contains(err.Error(), "c0on1") {
+		t.Errorf("a missing same-case run: %v", err)
+	}
+	out, err := setReadings([]byte(doc), map[[2]string]*Reading{{"身份证", "lib"}: got[[2]string{"p", "lib"}]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := "license: MIT, cases: 2/3, ns: [31, 31], cpu: [21, 21], alloc: [11, 11], mem: [20, 20], same: {ns: [33, 33], cpu: [23, 23], alloc: [13, 13], own: {ns: [32, 32], cpu: [22, 22], alloc: [12, 12]}}, why: 慢}"
+	if !strings.Contains(string(out), line) {
+		t.Fatalf("got\n%s", out)
+	}
+	again, err := setReadings(out, map[[2]string]*Reading{{"身份证", "lib"}: {Cases: "3/3", NS: []int64{1, 1}, CPU: []int64{1, 1}, Alloc: []int64{1, 1}, Mem: []int64{1, 1}}})
+	if err != nil || !strings.Contains(string(again), "license: MIT, cases: 3/3, ns: [1, 1], cpu: [1, 1], alloc: [1, 1], mem: [1, 1], why: 慢}") {
+		t.Errorf("rewriting drops the old same-case readings: %v\n%s", err, again)
+	}
+}
+
+func TestLoadReadings(t *testing.T) {
+	r, err := parseRound(strings.NewReader(sameRound))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := summariseLoad([]round{r, r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := setLoad([]byte(doc), l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := "lang: go\nload:\n  all: {ns: [1000, 1000], mem: [5000, 5000]}\n  units:\n" +
+		"    - {unit: a, ns: [10, 10], cpu: [20, 20], mem: [0, 0]}\n    - {unit: country-ES, ns: [70, 70], cpu: [80, 80], mem: [300, 300]}\nfunctions:\n"
+	if string(out) != strings.Replace(doc, "lang: go\nfunctions:\n", block, 1) {
+		t.Fatalf("added:\n%s", out)
+	}
+	l.All.NS = []int64{1, 2}
+	l.Units = l.Units[:1]
+	again, err := setLoad(out, l)
+	want := strings.Replace(doc, "lang: go\nfunctions:\n", "lang: go\nload:\n  all: {ns: [1, 2], mem: [5000, 5000]}\n  units:\n    - {unit: a, ns: [10, 10], cpu: [20, 20], mem: [0, 0]}\nfunctions:\n", 1)
+	if err != nil || string(again) != want {
+		t.Errorf("replaced: %v\n%s", err, again)
+	}
+	if l, err := summariseLoad([]round{{}, {}}); l != nil || err != nil {
+		t.Errorf("rounds without load readings: %v %v", l, err)
+	}
+}

@@ -4,7 +4,7 @@
 
 | 文件夹 | 内容 |
 | --- | --- |
-| `go/` | Go 模块 `github.com/ZhijieGears/devkit/go`：`gearcheck`、`commentcheck`、`gearbench`，以及读 `candidates.yaml` 的包 `candidates`（launchpad 生成 Gear 总览时用同一份） |
+| `go/` | Go 模块 `github.com/ZhijieGears/devkit/go`：`gearcheck`、`commentcheck`、`gearbench`；读 `candidates.yaml` 的包 `candidates`（launchpad 生成 Gear 总览时用同一份）；Gear 的 `bench/` 模块用的包 `bench`（下面 gearbench 的约定） |
 
 ## gearcheck
 
@@ -19,7 +19,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 | 生成的代码与契约一致；契约与上一次发布比没有破坏性改动，除非升了主版本（oasdiff） | 有 `contract/openapi.yaml`，且改了 `contract/`、`gen/` 或依赖 |
 | 契约里 JSON 的属性名与参数名都是 snake_case（`header` 参数是 HTTP 头的名字，不查；`example`、`default`、`enum` 与 `x-` 下面是数据，不查），每个不合的报出行号与路径（JSON Pointer） | 有 `contract/openapi.yaml` |
 | 模块整洁；govulncheck（只报代码真的调到的已知漏洞）；交出去的模块（`bench/` 以外）的依赖只许宽松的许可证（go-licenses；它认不出的依赖人工核对后按模块与版本登记在 [`licenses.txt`](go/cmd/gearcheck/licenses.txt)，换了版本要重新核对） | 改了 `go.mod` 或 `go.sum` |
-| 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式（`candidates` 包：字段、状态、读数的轮数、没选的写理由；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；有 `bench/list` 时，它打印的每个候选都要在 `candidates.yaml` 的同名部分里有同名的条目（`自己写` 对 `own: true`），全部不合的一起报出；每个 Go 模块的测试 | 每次 |
+| 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式（`candidates` 包：字段、状态、读数的轮数、没选的写理由、`same` 与 `load` 的读数齐不齐；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；有 `bench/list` 时，它打印的每个候选都要在 `candidates.yaml` 的同名部分里有同名的条目（`自己写` 对 `own: true`），全部不合的一起报出；每个 Go 模块的测试 | 每次 |
 | 初始化时分配的内存（launchpad `docs/platform/performance.md` 第 2 节，下面的“初始化时的分配”） | 有 `cmd/gear-<名字>/`，契约里已有操作 |
 | 竞态检测 | `-race`：只给有并发代码的仓库 |
 | 发布标签与契约的 `info.version` 一致 | `-tag` |
@@ -57,7 +57,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/commentcheck@<版本> [路径…]
 Gear 比性能时的计时测量（launchpad `docs/platform/gears.md` 2.3 节）：在 Gear 的克隆或 worktree 的根目录运行，量完把读数写进 `candidates.yaml`。
 
 ```sh
-go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> <部分名>…          # 测量并写回
+go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> [-load] <部分名>…  # 测量并写回；-load 加量加载的读数（可以不带部分名）
 go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/results/<那次> [<部分名>…]   # 只把已有的结果写回
 ```
 
@@ -66,16 +66,19 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/resu
 - **电源模式**：开始时记下原来的模式、切到 performance，结束时（包括被 Ctrl-C 或 SIGTERM 停下）切回去；没有 `powerprofilesctl` 的机器不切。
 - **轮次**：默认两轮（`-rounds`），每轮每个候选跑 5 次取中位数（`-count`）；每轮的原始输出写在 `bench/results/<日期>-<提交>/round-N.txt`（`-name` 改名），开头记电源模式、Go 版本、CPU、内核、提交与时间。
 - **先核对再量**：开始前跑 `bench/list`，要量的候选在 `candidates.yaml` 里缺条目就报出全部、不开始（与 gearcheck 的核对是同一个）。
-- **写回**：每个候选的读数按轮记成 `ns`、`cpu`、`alloc`、`mem` 的列表，用例通过数记成 `cases`；只改这个候选那一行里的这几项，文件其余部分逐字节不变。`candidates.yaml` 里还没有这个候选的条目时报错，先写好它的名字、项目、版本、语言与许可。不带部分名的 `-write` 只写那次测过的部分。
+- **同样的用例上比**：一个候选有的用例过、有的不过时，它与 `自己写` 的实现还在它通过的那些用例上各量一次，读数记在这个候选的 `same: {ns, cpu, alloc, own: {ns, cpu, alloc}}`（`own` 是自己写的在这些用例上的读数）；不再为此另立一个部分。
+- **加载的读数**（`-load`；launchpad `docs/platform/gears.md` 2.3 节）：每轮里，`bench/load all` 与每个单位的 `bench/load unit <单位>` 各跑 `-count` 次，每次一个新进程，取中位数；只在启动时加载的方式下量。写成 `candidates.yaml` 顶层的 `load:`：`all: {ns, mem}` 是装上的全部单位在启动时一起加载，`units:` 每个单位一行 `{unit, ns, cpu, mem}`。每次整块重写，文件其余部分不变；没有这一块时加在 `functions:` 前面。只在比加载的性能、或加载的代码改了时量。
+- **写回**：每个候选的读数按轮记成 `ns`、`cpu`、`alloc`、`mem` 的列表，用例通过数记成 `cases`；只改这个候选那一行里的这几项（与 `same`），文件其余部分逐字节不变。`candidates.yaml` 里还没有这个候选的条目时报错，先写好它的名字、项目、版本、语言与许可。不带部分名的 `-write` 只写那次测过的部分，那次量了加载的也写 `load:`。
 
 Gear 的 `bench/` 模块按这些约定写，`gearbench` 才认得：
 
 | 东西 | 约定 |
 | --- | --- |
 | `bench/list` | `go run ./list [<部分名>…]` 每个候选打一行，Tab 分隔：部分名、候选在这个部分里的序号、候选名（`candidates.yaml` 里的 `name`，`own: true` 的写 `自己写`）、只带它的常驻内存程序名；不带部分名时列全部 |
-| `bench/compare` 的基准 | 读环境变量 `PARTS`（换行分隔的部分名，空时全部）；子基准命名 `Benchmark<名字>/<部分名>/c<序号>`，报告 `ns/value`、`cpu-ns/value`、`B/value` |
+| `bench/compare` 的基准 | 读环境变量 `PARTS`（换行分隔的部分名，空时全部）；每个部分 `b.Run(<部分名>, …)` 里调 `bench.Part(b, <自己写的序号或 -1>, 候选)`：每个候选给出每个用例一次调用（`Calls`，各候选的用例次序相同）与每个用例对不对（`Pass`）。它跑子基准 `c<序号>`（全部用例）与 `c<自己写>on<k>`、`c<k>on<k>`（候选 k 通过的用例，k 有过有不过时），报告 `ns/value`、`cpu-ns/value`、`B/value` |
 | `bench/compare` 的正确性测试 | 名字含 `Correctness`；每个候选 `t.Logf` 一行 `CASES\t<部分名>\t<候选名>\t<通过>/<总数>` |
-| `bench/footprint/<程序>` | 每个候选一个只带它的程序，另有什么都不带的 `baseline`；在 `bench/` 下运行，打印 `heap_bytes <字节数>`；常驻内存记成它比 `baseline` 多的部分 |
+| `bench/footprint/<程序>` | 每个候选一个只带它的程序，另有什么都不带的 `baseline`；`main` 只调 `bench.Footprint(读用例, 跑一个用例)`（`baseline` 跑的什么都不做）：读进用例，跑 100 遍，**释放用例之后**再量堆，打印 `heap_bytes <字节数>`。所以用例不算进任何一个，常驻内存记成它比 `baseline` 多的部分。在 `bench/` 下运行 |
+| `bench/load` | 有加载单位的 Gear 才有：`main` 只调 `bench.Load(open)`，`open(lazy)` 在装上的数据上建出 Gear（`lazy` 为真时全部单位懒加载，否则全部在启动时加载），返回它的加载单位——gearkit 的 `*gearkit.Units`（`Names`、`Load`；数据包由 `Units.Data` 登记进去）。`load list` 列出单位；`load unit <单位>` 在全懒的 Gear 上只加载这一个，量它的耗时、CPU 时间与堆的增量；`load all` 量全部在启动时加载地建出 Gear 的耗时与堆的增量。数据包在 mmap 里，不算堆 |
 
 ## 版本
 

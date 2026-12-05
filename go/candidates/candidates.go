@@ -23,7 +23,27 @@ var countryCode = regexp.MustCompile(`^[A-Z]{2}$`)
 
 type File struct {
 	Lang      string            `yaml:"lang" json:"lang"`
+	Load      *Load             `yaml:"load,omitempty" json:"load,omitempty"`
 	Functions map[string][]Part `yaml:"functions" json:"functions"`
+}
+
+// Load holds the load readings of the Gear's own implementation (launchpad docs/platform/gears.md section 2.3):
+// every installed unit loaded together at startup, and each unit alone.
+type Load struct {
+	All   LoadAll    `yaml:"all" json:"all"`
+	Units []UnitLoad `yaml:"units,omitempty" json:"units,omitempty"`
+}
+
+type LoadAll struct {
+	NS  []int64 `yaml:"ns" json:"ns"`
+	Mem []int64 `yaml:"mem" json:"mem"`
+}
+
+type UnitLoad struct {
+	Unit string  `yaml:"unit" json:"unit"`
+	NS   []int64 `yaml:"ns" json:"ns"`
+	CPU  []int64 `yaml:"cpu" json:"cpu"`
+	Mem  []int64 `yaml:"mem" json:"mem"`
 }
 
 type Part struct {
@@ -49,6 +69,7 @@ type Candidate struct {
 	License string `yaml:"license,omitempty" json:"license,omitempty"`
 	Cases   string `yaml:"cases,omitempty" json:"cases,omitempty"`
 	Rounds  `yaml:",inline" json:",inline"`
+	Same    *Same    `yaml:"same,omitempty" json:"same,omitempty"`
 	Chosen  bool     `yaml:"chosen,omitempty" json:"chosen,omitempty"`
 	Why     string   `yaml:"why,omitempty" json:"why,omitempty"`
 	Uses    []string `yaml:"uses,omitempty" json:"uses,omitempty"`
@@ -64,6 +85,70 @@ func (c Candidate) ListedName() string {
 	return c.Name
 }
 
+type Same struct {
+	NS    []int64 `yaml:"ns" json:"ns"`
+	CPU   []int64 `yaml:"cpu" json:"cpu"`
+	Alloc []int64 `yaml:"alloc" json:"alloc"`
+	Own   SameOwn `yaml:"own" json:"own"`
+}
+
+type SameOwn struct {
+	NS    []int64 `yaml:"ns" json:"ns"`
+	CPU   []int64 `yaml:"cpu" json:"cpu"`
+	Alloc []int64 `yaml:"alloc" json:"alloc"`
+}
+
+func sameRounds(lists ...[]int64) bool {
+	if len(lists[0]) < 2 {
+		return false
+	}
+	for _, l := range lists[1:] {
+		if len(l) != len(lists[0]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c Candidate) sameProblem() string {
+	s := c.Same
+	if s == nil {
+		return ""
+	}
+	if c.Own {
+		return "is the own implementation and has same-case readings"
+	}
+	var passed, total int
+	if _, err := fmt.Sscanf(c.Cases, "%d/%d", &passed, &total); err != nil || passed == 0 || passed == total {
+		return "has same-case readings but does not pass some and fail some cases"
+	}
+	if !sameRounds(s.NS, s.CPU, s.Alloc, s.Own.NS, s.Own.CPU, s.Own.Alloc) {
+		return "needs same-case ns, cpu and alloc, its own and the own implementation's, from the same two or more rounds"
+	}
+	return ""
+}
+
+func (l *Load) problems() []string {
+	var out []string
+	n := len(l.All.NS)
+	if !sameRounds(l.All.NS, l.All.Mem) {
+		out = append(out, "load: all needs ns and mem from the same two or more rounds")
+	}
+	seen := map[string]bool{}
+	for _, u := range l.Units {
+		switch {
+		case u.Unit == "":
+			out = append(out, "load: a unit without its name")
+		case seen[u.Unit]:
+			out = append(out, fmt.Sprintf("load: unit %q twice", u.Unit))
+		case !sameRounds(u.NS, u.CPU, u.Mem) || len(u.NS) != n:
+			out = append(out, fmt.Sprintf("load: unit %q needs ns, cpu and mem from the rounds of all", u.Unit))
+		}
+		seen[u.Unit] = true
+	}
+	return out
+}
+
 type Rounds struct {
 	NS    []int64 `yaml:"ns,omitempty" json:"ns,omitempty"`
 	CPU   []int64 `yaml:"cpu,omitempty" json:"cpu,omitempty"`
@@ -73,8 +158,6 @@ type Rounds struct {
 	VRAM  []int64 `yaml:"vram,omitempty" json:"vram,omitempty"`
 }
 
-// Cases come from the tests and may be known before measuring; readings need cases, and a released
-// part's chosen candidate needs readings.
 func (c Candidate) measurementProblem(released bool) string {
 	r := c.Rounds
 	if len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0 {
@@ -101,8 +184,6 @@ func (c Candidate) measurementProblem(released bool) string {
 	return ""
 }
 
-// Read returns nil, nil when the clone has no candidates.yaml. functions are the Gear's functions
-// in launchpad's catalog; nil skips the checks that need the catalog.
 func Read(clone string, functions []string) (*File, []string) {
 	path := filepath.Join(clone, "candidates.yaml")
 	b, err := os.ReadFile(path)
@@ -121,6 +202,11 @@ func Read(clone string, functions []string) (*File, []string) {
 	var errs []string
 	if !slices.Contains(langs, f.Lang) {
 		errs = append(errs, fmt.Sprintf("%s: lang=%q", path, f.Lang))
+	}
+	if f.Load != nil {
+		for _, p := range f.Load.problems() {
+			errs = append(errs, fmt.Sprintf("%s: %s", path, p))
+		}
 	}
 	for _, name := range sortedKeys(f.Functions) {
 		if functions != nil && !slices.Contains(functions, name) {
@@ -161,6 +247,9 @@ func Read(clone string, functions []string) (*File, []string) {
 					errs = append(errs, fmt.Sprintf("%s: %q not chosen without a why", label, c.Name))
 				}
 				if m := c.measurementProblem(p.Status == "已发布"); m != "" {
+					errs = append(errs, fmt.Sprintf("%s: %q %s", label, c.Name, m))
+				}
+				if m := c.sameProblem(); m != "" {
 					errs = append(errs, fmt.Sprintf("%s: %q %s", label, c.Name, m))
 				}
 				if c.Cases != "" && !validCases(c.Cases) {

@@ -1,12 +1,16 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/ZhijieGears/devkit/go/candidates"
 )
 
 var (
@@ -14,6 +18,8 @@ var (
 	candLine  = regexp.MustCompile(`^(\s*)- (\{.*\})\s*$`)
 	readingKV = regexp.MustCompile(`(, |\{)(cases|ns|cpu|alloc|mem): (\[[^\]]*\]|[^,}]+)`)
 	afterRead = regexp.MustCompile(`, (gpu|vram|chosen|why|note):`)
+	sameKV    = regexp.MustCompile(`(, |\{)same: \{[^{}]*\{[^{}]*\}[^{}]*\}`)
+	plainUnit = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 )
 
 func scalar(s string) (string, error) {
@@ -67,18 +73,23 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 		if r == nil {
 			continue
 		}
-		body := readingKV.ReplaceAllStringFunc(m[2], func(s string) string {
+		strip := func(s string) string {
 			if strings.HasPrefix(s, "{") {
 				return "{"
 			}
 			return ""
-		})
+		}
+		body := readingKV.ReplaceAllStringFunc(sameKV.ReplaceAllStringFunc(m[2], strip), strip)
 		body = strings.Replace(body, "{, ", "{", 1)
 		fields := []string{}
 		if r.Cases != "" {
 			fields = append(fields, "cases: "+r.Cases)
 		}
 		fields = append(fields, "ns: "+list(r.NS), "cpu: "+list(r.CPU), "alloc: "+list(r.Alloc), "mem: "+list(r.Mem))
+		if r.Same != nil {
+			fields = append(fields, fmt.Sprintf("same: {ns: %s, cpu: %s, alloc: %s, own: {ns: %s, cpu: %s, alloc: %s}}",
+				list(r.Same.NS), list(r.Same.CPU), list(r.Same.Alloc), list(r.Same.Own.NS), list(r.Same.Own.CPU), list(r.Same.Own.Alloc)))
+		}
 		add := strings.Join(fields, ", ")
 		if loc := afterRead.FindStringIndex(body); loc != nil {
 			body = body[:loc[0]] + ", " + add + body[loc[0]:]
@@ -101,6 +112,45 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 	var check any
 	if err := yaml.Load(out, &check); err != nil {
 		return nil, fmt.Errorf("candidates.yaml no longer parses after writing the readings: %w", err)
+	}
+	return out, nil
+}
+
+func setLoad(doc []byte, l *candidates.Load) ([]byte, error) {
+	block := []string{"load:", fmt.Sprintf("  all: {ns: %s, mem: %s}", list(l.All.NS), list(l.All.Mem))}
+	if len(l.Units) > 0 {
+		block = append(block, "  units:")
+		for _, u := range l.Units {
+			name := u.Unit
+			if !plainUnit.MatchString(name) {
+				name = strconv.Quote(name)
+			}
+			block = append(block, fmt.Sprintf("    - {unit: %s, ns: %s, cpu: %s, mem: %s}", name, list(u.NS), list(u.CPU), list(u.Mem)))
+		}
+	}
+	lines := strings.Split(string(doc), "\n")
+	start, end := -1, -1
+	for i, line := range lines {
+		switch {
+		case start < 0 && line == "load:":
+			start = i
+		case start >= 0 && end < 0 && line != "" && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "#"):
+			end = i
+		}
+	}
+	if start < 0 {
+		start = slices.Index(lines, "functions:")
+		if start < 0 {
+			return nil, errors.New("candidates.yaml has no top-level functions:")
+		}
+		end = start
+	} else if end < 0 {
+		end = len(lines)
+	}
+	out := []byte(strings.Join(slices.Concat(lines[:start], block, lines[end:]), "\n"))
+	var check any
+	if err := yaml.Load(out, &check); err != nil {
+		return nil, fmt.Errorf("candidates.yaml no longer parses after writing the load readings: %w", err)
 	}
 	return out, nil
 }

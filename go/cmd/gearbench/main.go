@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -27,34 +26,39 @@ func main() {
 	write := flag.String("write", "", "write the readings of an earlier run directory (bench/results/<run>) instead of measuring")
 	quiet := flag.Float64("quiet", 0.5, "most CPU cores other programs may use, before and during a round; a busier round is run again")
 	name := flag.String("name", "", "the run directory's name under bench/results (default <date>-<commit>)")
+	load := flag.Bool("load", false, "also measure the load readings of the Gear's own implementation (bench/load)")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage, in a Gear's clone or worktree: gearbench [-rounds 2] [-count 5] [-name run] <part>...\n       gearbench -write bench/results/<run> [<part>...]")
+		fmt.Fprintln(os.Stderr, "usage, in a Gear's clone or worktree: gearbench [-rounds 2] [-count 5] [-name run] [-load] <part>...\n       gearbench -write bench/results/<run> [<part>...]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if err := run(*rounds, *count, *write, *name, *quiet, flag.Args()); err != nil {
+	if err := run(*rounds, *count, *write, *name, *quiet, *load, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "gearbench:", err)
 		os.Exit(1)
 	}
 }
 
-func run(rounds, count int, write, name string, quiet float64, parts []string) error {
+func run(rounds, count int, write, name string, quiet float64, load bool, parts []string) error {
 	if _, err := os.Stat("candidates.yaml"); err != nil {
 		return errors.New("run it in the root of a Gear's clone or worktree (no candidates.yaml here)")
 	}
-	cands, err := listCandidates(parts)
-	if err != nil {
-		return err
+	var cands []Candidate
+	if len(parts) > 0 || write != "" {
+		var err error
+		if cands, err = listCandidates(parts); err != nil {
+			return err
+		}
 	}
 	dir := write
 	if dir == "" {
-		if len(parts) == 0 {
-			return errors.New("name the parts to measure: only the parts being compared are measured")
+		if len(parts) == 0 && !load {
+			return errors.New("name the parts to measure, or -load: only the parts being compared are measured")
 		}
 		if rounds < 2 {
 			return errors.New("at least two rounds")
 		}
-		if dir, err = measure(cands, parts, rounds, count, name, quiet); err != nil {
+		var err error
+		if dir, err = measure(cands, parts, load, rounds, count, name, quiet); err != nil {
 			return err
 		}
 	}
@@ -64,32 +68,76 @@ func run(rounds, count int, write, name string, quiet float64, parts []string) e
 	}
 	if len(parts) == 0 {
 		cands = slices.DeleteFunc(cands, func(c Candidate) bool {
-			return rs[0].samples[benchName(c.Part)+"/"+strconv.Itoa(c.Index)] == nil
+			return rs[0].samples[sampleKey(c.Part, c.Index, -1)] == nil
 		})
-	}
-	cases, err := correctness(parts)
-	if err != nil {
-		return err
-	}
-	readings, err := summarise(cands, rs, cases)
-	if err != nil {
-		return err
 	}
 	doc, err := os.ReadFile("candidates.yaml")
 	if err != nil {
 		return err
 	}
-	out, err := setReadings(doc, readings)
+	var readings map[[2]string]*Reading
+	if len(cands) > 0 {
+		cases, err := correctness(parts)
+		if err != nil {
+			return err
+		}
+		if readings, err = summarise(cands, rs, cases); err != nil {
+			return err
+		}
+		if doc, err = setReadings(doc, readings); err != nil {
+			return err
+		}
+	}
+	loaded, err := summariseLoad(rs)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile("candidates.yaml", out, 0o644); err != nil {
+	if loaded != nil {
+		if doc, err = setLoad(doc, loaded); err != nil {
+			return err
+		}
+	}
+	if readings == nil && loaded == nil {
+		return fmt.Errorf("%s has no readings", dir)
+	}
+	if err := os.WriteFile("candidates.yaml", doc, 0o644); err != nil {
 		return err
 	}
 	fmt.Printf("readings of %s written to candidates.yaml:\n", dir)
 	for _, c := range cands {
 		r := readings[[2]string{c.Part, c.Name}]
 		fmt.Printf("  %s / %s: cases %s ns %v cpu %v alloc %v mem %v\n", c.Part, c.Name, r.Cases, r.NS, r.CPU, r.Alloc, r.Mem)
+		if r.Same != nil {
+			fmt.Printf("    on the cases it passes: ns %v cpu %v alloc %v; own ns %v cpu %v alloc %v\n",
+				r.Same.NS, r.Same.CPU, r.Same.Alloc, r.Same.Own.NS, r.Same.Own.CPU, r.Same.Own.Alloc)
+		}
+	}
+	if loaded != nil {
+		fmt.Printf("  load, all units at startup: ns %v mem %v\n", loaded.All.NS, loaded.All.Mem)
+		for _, u := range loaded.Units {
+			fmt.Printf("  load, %s alone: ns %v cpu %v mem %v\n", u.Unit, u.NS, u.CPU, u.Mem)
+		}
+	}
+	return nil
+}
+
+func measureLoad(w io.Writer, bin string, units []string, count int) error {
+	runs := [][]string{{"all"}}
+	for _, u := range units {
+		runs = append(runs, []string{"unit", u})
+	}
+	for _, args := range runs {
+		for range count {
+			cmd := exec.Command(bin, args...)
+			cmd.Dir, cmd.Stderr = "bench", os.Stderr
+			out, err := cmd.Output()
+			if err != nil {
+				return fmt.Errorf("bench/load %s: %w", strings.Join(args, " "), err)
+			}
+			if _, err := w.Write(out); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -143,7 +191,7 @@ func setPower(p string) {
 	}
 }
 
-func measure(cands []Candidate, parts []string, rounds, count int, name string, quiet float64) (string, error) {
+func measure(cands []Candidate, parts []string, load bool, rounds, count int, name string, quiet float64) (string, error) {
 	unlock, err := machinelock.Take(true, "gearbench: a measurement or a check is running; waiting for it", os.Stderr)
 	if err != nil {
 		return "", err
@@ -178,7 +226,10 @@ func measure(cands []Candidate, parts []string, rounds, count int, name string, 
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(bin) }()
-	programs := []string{"baseline"}
+	var programs []string
+	if len(parts) > 0 {
+		programs = []string{"baseline"}
+	}
 	for _, c := range cands {
 		if !slices.Contains(programs, c.Footprint) {
 			programs = append(programs, c.Footprint)
@@ -188,6 +239,19 @@ func measure(cands []Candidate, parts []string, rounds, count int, name string, 
 		if err := goIn("bench", nil, "build", "-o", filepath.Join(bin, p), "./footprint/"+p).Run(); err != nil {
 			return "", fmt.Errorf("build footprint/%s: %w", p, err)
 		}
+	}
+	var units []string
+	if load {
+		if err := goIn("bench", nil, "build", "-o", filepath.Join(bin, "load"), "./load").Run(); err != nil {
+			return "", fmt.Errorf("build bench/load: %w", err)
+		}
+		list := exec.Command(filepath.Join(bin, "load"), "list")
+		list.Dir, list.Stderr = "bench", os.Stderr
+		out, err := list.Output()
+		if err != nil {
+			return "", fmt.Errorf("bench/load list: %w", err)
+		}
+		units = strings.Fields(string(out))
 	}
 	version, _ := exec.Command("go", "version").Output()
 	cpu := ""
@@ -214,18 +278,20 @@ func measure(cands []Candidate, parts []string, rounds, count int, name string, 
 			return "", err
 		}
 		w := io.MultiWriter(f, os.Stdout)
-		header := fmt.Sprintf("# power profile: %s (was %s)\n# %s; %s; %s\n# commit %s; %s\n# parts: %s; round %d of %d\n",
+		header := fmt.Sprintf("# power profile: %s (was %s)\n# %s; %s; %s\n# commit %s; %s\n# parts: %s; load: %v; round %d of %d\n",
 			powerProfile(), prev, strings.TrimSpace(string(version)), cpu, strings.TrimSpace(string(kernel)),
-			strings.TrimSpace(string(commit)), time.Now().UTC().Format(time.RFC3339), strings.Join(parts, ", "), r, rounds)
+			strings.TrimSpace(string(commit)), time.Now().UTC().Format(time.RFC3339), strings.Join(parts, ", "), load, r, rounds)
 		if _, err := io.WriteString(w, header); err != nil {
 			_ = f.Close()
 			return "", err
 		}
-		cmd := goIn("bench", partsEnv(parts), "test", "./compare", "-run", "^$", "-bench", ".", "-count", fmt.Sprint(count))
-		cmd.Stdout = w
-		if err := cmd.Run(); err != nil {
-			_ = f.Close()
-			return "", fmt.Errorf("round %d: %w", r, err)
+		if len(parts) > 0 {
+			cmd := goIn("bench", partsEnv(parts), "test", "./compare", "-run", "^$", "-bench", ".", "-count", fmt.Sprint(count))
+			cmd.Stdout = w
+			if err := cmd.Run(); err != nil {
+				_ = f.Close()
+				return "", fmt.Errorf("round %d: %w", r, err)
+			}
 		}
 		for _, p := range programs {
 			fp := exec.Command(filepath.Join(bin, p))
@@ -239,6 +305,12 @@ func measure(cands []Candidate, parts []string, rounds, count int, name string, 
 			if _, err := fmt.Fprintf(w, "footprint %s %s\n", p, strings.TrimSpace(string(out))); err != nil {
 				_ = f.Close()
 				return "", err
+			}
+		}
+		if load {
+			if err := measureLoad(w, filepath.Join(bin, "load"), units, count); err != nil {
+				_ = f.Close()
+				return "", fmt.Errorf("round %d: %w", r, err)
 			}
 		}
 		end, err := sample()
