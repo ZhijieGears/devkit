@@ -23,3 +23,5 @@ run:
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
+  # golangci-lint v2.15.0 keeps only the first finding on a line by default (issues.uniq-by-line).
+  uniq-by-line: false

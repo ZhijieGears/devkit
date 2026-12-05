@@ -49,16 +49,44 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if err := run(*all, *since, *race, *tag); err != nil {
-		var f failure
-		if errors.As(err, &f) {
-			fmt.Printf("::error::%s\n", f)
-		} else {
-			fmt.Fprintln(os.Stderr, "gearcheck:", err)
-		}
+	failed, err := run(*all, *since, *race, *tag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "gearcheck:", err)
+		os.Exit(1)
+	}
+	if len(failed) > 0 {
+		fmt.Printf("\n%d checks failed:\n  %s\n", len(failed), strings.Join(failed, "\n  "))
 		os.Exit(1)
 	}
 	fmt.Println("\nall checks passed")
+}
+
+type checks struct {
+	failed []string
+}
+
+func (c *checks) run(name string, f func() error) {
+	step(name)
+	err := f()
+	if err == nil {
+		return
+	}
+	var fl failure
+	for _, e := range unjoin(err) {
+		if errors.As(e, &fl) {
+			fmt.Printf("::error::%s\n", fl)
+		} else {
+			fmt.Printf("::error::%s: %v\n", name, e)
+		}
+	}
+	c.failed = append(c.failed, name)
+}
+
+func unjoin(err error) []error {
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		return j.Unwrap()
+	}
+	return []error{err}
 }
 
 func step(name string) { fmt.Printf("\n== %s\n", name) }
@@ -154,51 +182,52 @@ func modules() ([]string, error) {
 	return dirs, nil
 }
 
-func run(all bool, since string, race bool, tag string) error {
+func run(all bool, since string, race bool, tag string) ([]string, error) {
 	if _, err := os.Stat(".git"); err != nil {
-		return errors.New("run it in the root of a clone or worktree")
+		return nil, errors.New("run it in the root of a clone or worktree")
 	}
 	unlock, err := machinelock.Take(false, "gearcheck: a timed measurement (gearbench) is running; waiting for it", os.Stderr)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer unlock()
 	mods, err := modules()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(mods) == 0 {
-		return errors.New("no go.mod in this repository")
+		return nil, errors.New("no go.mod in this repository")
 	}
 	_, statErr := os.Stat(filepath.Join("contract", "openapi.yaml"))
 	hasContract := statErr == nil
 	files, err := changedFiles(all, since)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s := plan(files, hasContract)
 	fmt.Printf("contract steps: %v; dependency steps: %v\n", s.contract, s.deps)
 
+	var c checks
 	if tag != "" {
-		if err := checkTag(tag, hasContract); err != nil {
-			return err
-		}
+		c.run("release tag matches the contract version", func() error { return checkTag(tag, hasContract) })
 	}
 	if s.contract {
-		if err := contractSteps(); err != nil {
-			return err
-		}
+		c.run("generated code matches the contract", generated)
+		c.run("no breaking contract change without a new major version (oasdiff)", breaking)
 	}
 	if s.deps {
-		if err := dependencySteps(mods); err != nil {
-			return err
-		}
+		c.run("modules are tidy", func() error { return tidy(mods) })
+		c.run("known vulnerabilities the code reaches (govulncheck)", func() error { return vulnerabilities(mods) })
+		c.run("licenses of what ships (go-licenses; hand-checked modules in licenses.txt)", func() error { return licenses(mods) })
 	}
-	return everyTime(mods, race)
+	c.run("lint and format (golangci.yml)", func() error { return lint(mods) })
+	c.run("comments name their source (commentcheck)", commentSources)
+	c.run("candidates.yaml is well formed (launchpad checks the function names against its catalog)", candidatesFile)
+	c.run("tests", func() error { return tests(mods, race) })
+	return c.failed, nil
 }
 
 func checkTag(tag string, hasContract bool) error {
-	step("release tag matches the contract version")
 	if !hasContract {
 		return failure("a release tag needs contract/openapi.yaml")
 	}
@@ -220,8 +249,7 @@ func checkTag(tag string, hasContract bool) error {
 	return nil
 }
 
-func contractSteps() error {
-	step("generated code matches the contract")
+func generated() error {
 	before, err := digest("gen")
 	if err != nil {
 		return err
@@ -234,7 +262,10 @@ func contractSteps() error {
 	} else if after != before {
 		return failure("gen/ was out of date: go generate ./gen/... has rewritten it; commit the result")
 	}
-	step("no breaking contract change without a new major version (oasdiff)")
+	return nil
+}
+
+func breaking() error {
 	last, err := out(".", "git", "describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD^")
 	if err != nil {
 		fmt.Println("no earlier release")
@@ -259,36 +290,37 @@ func contractSteps() error {
 	return sh(".", "go", "run", oasdiff, "breaking", f.Name(), filepath.Join("contract", "openapi.yaml"), "--fail-on", "MISSING-VERSION-BUMP")
 }
 
-func dependencySteps(mods []string) error {
-	step("modules are tidy")
+func tidy(mods []string) error {
 	before, err := digest("*go.mod", "*go.sum")
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, m := range mods {
-		if err := sh(m, "go", "mod", "tidy"); err != nil {
-			return err
-		}
-		if err := sh(m, "go", "mod", "verify"); err != nil {
-			return err
-		}
+		errs = append(errs, sh(m, "go", "mod", "tidy"), sh(m, "go", "mod", "verify"))
 	}
 	if after, err := digest("*go.mod", "*go.sum"); err != nil {
-		return err
+		errs = append(errs, err)
 	} else if after != before {
-		return failure("modules were not tidy: go mod tidy has rewritten them; commit the result")
+		errs = append(errs, failure("modules were not tidy: go mod tidy has rewritten them; commit the result"))
 	}
-	step("known vulnerabilities the code reaches (govulncheck)")
+	return errors.Join(errs...)
+}
+
+func vulnerabilities(mods []string) error {
+	var errs []error
 	for _, m := range mods {
-		if err := sh(m, "go", "run", govulncheck, "./..."); err != nil {
-			return err
-		}
+		errs = append(errs, sh(m, "go", "run", govulncheck, "./..."))
 	}
-	step("licenses of what ships (go-licenses; hand-checked modules in licenses.txt)")
+	return errors.Join(errs...)
+}
+
+func licenses(mods []string) error {
 	entries, err := parseLicenses(bytes.NewReader(licensesTxt))
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, m := range mods {
 		if m == "bench" || strings.HasPrefix(m, "bench/") {
 			continue
@@ -298,25 +330,24 @@ func dependencySteps(mods []string) error {
 			return v
 		})
 		if err != nil {
-			return failure(err.Error())
+			errs = append(errs, failure(err.Error()))
+			continue
 		}
 		self, err := out(m, "go", "list", "-m")
 		if err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 		args := []string{"run", golicenses, "check", "./...", "--allowed_licenses=" + strings.Join(allowedLicenses, ","), "--ignore", self}
 		for _, s := range skip {
 			args = append(args, "--ignore", s)
 		}
-		if err := sh(m, "go", args...); err != nil {
-			return err
-		}
+		errs = append(errs, sh(m, "go", args...))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
-func everyTime(mods []string, race bool) error {
-	step("lint and format (golangci.yml)")
+func lint(mods []string) error {
 	cfg, err := os.CreateTemp("", "golangci-*.yml")
 	if err != nil {
 		return err
@@ -334,12 +365,14 @@ func everyTime(mods []string, race bool) error {
 	if v, err := out(".", "golangci-lint", "version"); err == nil && strings.Contains(v, "version "+want+" ") {
 		lint = []string{"golangci-lint"}
 	}
+	var errs []error
 	for _, m := range mods {
-		if err := sh(m, lint[0], append(lint[1:], "run", "-c", cfg.Name(), "./...")...); err != nil {
-			return err
-		}
+		errs = append(errs, sh(m, lint[0], append(lint[1:], "run", "-c", cfg.Name(), "./...")...))
 	}
-	step("comments name their source (commentcheck)")
+	return errors.Join(errs...)
+}
+
+func commentSources() error {
 	bad, err := comments.Check([]string{"."}, os.Stdout)
 	if err != nil {
 		return err
@@ -347,22 +380,27 @@ func everyTime(mods []string, race bool) error {
 	if bad > 0 {
 		return failure(fmt.Sprintf("%d comments name no source", bad))
 	}
-	step("candidates.yaml is well formed (launchpad checks the function names against its catalog)")
+	return nil
+}
+
+func candidatesFile() error {
 	if _, errs := candidates.Read(".", nil); len(errs) > 0 {
 		for _, e := range errs {
 			fmt.Println(e)
 		}
 		return failure(fmt.Sprintf("%d problems in candidates.yaml", len(errs)))
 	}
-	step("tests")
+	return nil
+}
+
+func tests(mods []string, race bool) error {
 	args := []string{"test", "-count=1"}
 	if race {
 		args = append(args, "-race")
 	}
+	var errs []error
 	for _, m := range mods {
-		if err := sh(m, "go", append(args, "./...")...); err != nil {
-			return err
-		}
+		errs = append(errs, sh(m, "go", append(args, "./...")...))
 	}
-	return nil
+	return errors.Join(errs...)
 }

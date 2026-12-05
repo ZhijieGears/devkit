@@ -22,6 +22,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 | 竞态检测 | `-race`：只给有并发代码的仓库 |
 | 发布标签与契约的 `info.version` 一致 | `-tag` |
 
+- 一次报全：一步失败了后面的步骤照样跑，每个模块都跑，golangci-lint 同一行的几个问题都报（`uniq-by-line: false`）；最后列出失败的步骤，有一步失败就退出码 1。
 - 默认只跑这个分支离开 `origin/main` 以来的改动（含没提交的）牵涉到的步骤；`-since <提交>` 从那个提交算（CI 推 `main` 时用推送前的提交）；`-all` 全部跑（打标签时）。算不出改动时全部跑。
 - “整洁”与“生成的代码最新”比的是工具运行前后的文件，没提交的改动不算错。
 - 本机装了同一版本的 `golangci-lint` 就用它，否则 `go run`。
