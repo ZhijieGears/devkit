@@ -191,7 +191,6 @@ func listCandidates(parts []string) (benchlist.Listed, error) {
 	return listed, nil
 }
 
-// goParts are the parts that have Go candidates, in the order bench/list gives them: bench/compare runs only these.
 func goParts(cands []Candidate) []string {
 	var out []string
 	for _, c := range cands {
@@ -202,8 +201,6 @@ func goParts(cands []Candidate) []string {
 	return out
 }
 
-// runNative runs a native candidate's command once and copies the lines of gearbench's format it prints into the
-// round, each prefixed with the part and the candidate; it is told the count and whether to measure memory.
 func runNative(w io.Writer, n benchlist.Native, count int, mem bool) error {
 	cmd := exec.Command(n.Run[0], n.Run[1:]...) //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 	cmd.Dir = filepath.Join("bench", n.Dir)

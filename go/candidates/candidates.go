@@ -65,7 +65,7 @@ type Part struct {
 	Candidates  []Candidate  `yaml:"candidates,omitempty" json:"candidates,omitempty"`
 }
 
-// Search is what was found in each of the five classes, by candidate name, and where it was looked for.
+// Search holds the five classes and the sources of launchpad docs/platform/gears.md section 2.3.
 type Search struct {
 	Standard Found    `yaml:"standard" json:"standard"`
 	Complete Found    `yaml:"complete" json:"complete"`
@@ -85,8 +85,6 @@ type Best struct {
 	JavaScript Found `yaml:"javascript" json:"javascript"`
 }
 
-// Found is a class's candidate names, or none: written `none` in the YAML and [] in the JSON. A class left out
-// decodes as neither, which the completeness check reports.
 type Found struct {
 	Names []string
 	None  bool
@@ -178,8 +176,6 @@ const OwnName = "自己写"
 // blueprint a rewrite follows.
 var Roles = []string{"measured", "reference", "blueprint"}
 
-// LicenseUses: the licence lets the candidate into the project (and so serve as a blueprint), only serve as a
-// blueprint, or neither.
 var LicenseUses = []string{"project", "blueprint", "none"}
 
 // Fit is the five fit items of section 2.3 for a library candidate, measured or not. Function scope is also the
@@ -213,8 +209,6 @@ func (f *Fit) problems() []string {
 	return out
 }
 
-// ListedName is how bench/list, bench/native.yaml and the correctness test name the entry: the candidate's name
-// (自己写 for the own implementation), and @<form> for the readings of a delivered form.
 func (c Candidate) ListedName() string {
 	n := c.Name
 	if c.Own && n == "" {
@@ -226,8 +220,7 @@ func (c Candidate) ListedName() string {
 	return n
 }
 
-// Measured is whether the entry has readings or a case count.
-func (c Candidate) Measured() bool { return c.Cases != "" || !c.Rounds.empty() }
+func (c Candidate) Measured() bool { return c.Cases != "" || !c.empty() }
 
 type Same struct {
 	NS    []int64 `yaml:"ns" json:"ns"`
@@ -490,7 +483,6 @@ func (p Part) problems() []string {
 	return errs
 }
 
-// measuredForm is whether a delivered form of the candidate has readings.
 func (p Part) measuredForm(name string) bool {
 	for _, c := range p.Candidates {
 		if c.Form != "" && !c.Own && c.Name == name && c.Measured() {

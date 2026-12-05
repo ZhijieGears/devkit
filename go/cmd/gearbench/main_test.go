@@ -175,7 +175,7 @@ func TestNativeReadings(t *testing.T) {
 	}
 	script := "#!/bin/sh\necho compiling >&2\necho 'criterion says hello'\nfor i in 1 2 3; do echo \"value 1$i.5 2$i 3\"; done\n" +
 		"[ \"$GEARBENCH_MEM\" = 1 ] && echo 'mem 4096'\necho \"cases 2/3\"\necho \"count $GEARBENCH_COUNT\"\n"
-	if err := os.WriteFile(filepath.Join("bench", "lang", "native.sh"), []byte(script), 0o700); err != nil { //nolint:gosec // the test's own script
+	if err := os.WriteFile(filepath.Join("bench", "lang", "native.sh"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	n := benchlist.Native{Part: "two words", Candidate: "qrcode", Dir: "lang", Run: []string{"sh", "native.sh"}}

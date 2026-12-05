@@ -27,20 +27,17 @@ type Reading struct {
 const own = candidates.OwnName
 
 var (
-	benchLine = regexp.MustCompile(`^Benchmark\w+/(\S+)/c(\d+)(?:on(\d+))?(?:-\d+)?\s`)
-	loadLine  = regexp.MustCompile(`^load-(all|unit (\S+)) ns (\d+) cpu (\d+) heap_bytes (\d+)$`)
-	metric    = regexp.MustCompile(`([\d.]+) (ns/value|cpu-ns/value|B/value)`)
-	heapLine  = regexp.MustCompile(`^footprint (\S+) heap_bytes (\d+)$`)
-	casesLine = regexp.MustCompile(`CASES\t([^\t]+)\t([^\t]+)\t(\d+/\d+)`)
-	// The line format a native candidate's command prints (README, gearbench): value ns cpu-ns bytes per value,
-	// one line a sample; mem bytes, asked for in the first round; cases passed/total.
+	benchLine     = regexp.MustCompile(`^Benchmark\w+/(\S+)/c(\d+)(?:on(\d+))?(?:-\d+)?\s`)
+	loadLine      = regexp.MustCompile(`^load-(all|unit (\S+)) ns (\d+) cpu (\d+) heap_bytes (\d+)$`)
+	metric        = regexp.MustCompile(`([\d.]+) (ns/value|cpu-ns/value|B/value)`)
+	heapLine      = regexp.MustCompile(`^footprint (\S+) heap_bytes (\d+)$`)
+	casesLine     = regexp.MustCompile(`CASES\t([^\t]+)\t([^\t]+)\t(\d+/\d+)`)
 	nativeReading = regexp.MustCompile(`^(value [\d.]+ [\d.]+ [\d.]+|mem \d+|cases \d+/\d+)$`)
 	nativeLine    = regexp.MustCompile(`^native\t([^\t]+)\t([^\t]+)\t(?:value ([\d.]+) ([\d.]+) ([\d.]+)|mem (\d+)|cases (\d+/\d+))$`)
 )
 
 func nativeKey(part, name string) string { return part + "\t" + name }
 
-// nativeRound is what a native candidate's command printed in a round.
 type nativeRound struct {
 	ns, cpu, alloc []float64
 	mem            []float64
@@ -148,8 +145,6 @@ func (rd round) addNative(m []string) error {
 	return nil
 }
 
-// summariseNative gives the readings of the native candidates: the median of each round's samples, mem from the
-// first round, cases from the first round (the same in every round).
 func summariseNative(natives []benchlist.Native, rounds []round) (map[[2]string]*Reading, error) {
 	out := map[[2]string]*Reading{}
 	for _, n := range natives {

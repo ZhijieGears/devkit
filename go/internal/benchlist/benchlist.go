@@ -19,7 +19,6 @@ import (
 	"github.com/ZhijieGears/devkit/go/candidates"
 )
 
-// Candidate is a line of bench/list: a candidate the Go benchmarks in bench/compare run.
 type Candidate struct {
 	Part, Name, Footprint string
 	Index                 int
@@ -35,7 +34,6 @@ type Native struct {
 	Run       []string `yaml:"run"`
 }
 
-// Listed is what bench/ measures: the Go candidates of bench/list and the native ones of bench/native.yaml.
 type Listed struct {
 	Go     []Candidate
 	Native []Native
@@ -43,7 +41,6 @@ type Listed struct {
 
 const nativeFile = "native.yaml"
 
-// ReadNative reads bench/native.yaml, nil when there is none; with parts, only their entries.
 func ReadNative(clone string, parts []string) ([]Native, error) {
 	b, err := os.ReadFile(filepath.Join(clone, "bench", nativeFile)) //nolint:gosec // reads the files of the repository it is run in, as designed
 	if errors.Is(err, fs.ErrNotExist) {
@@ -91,7 +88,6 @@ func Parse(r io.Reader) ([]Candidate, error) {
 	return out, sc.Err()
 }
 
-// Exists is whether bench/ lists candidates: bench/list or bench/native.yaml.
 func Exists(clone string) bool {
 	for _, name := range []string{"list", nativeFile} {
 		if _, err := os.Stat(filepath.Join(clone, "bench", name)); err == nil {
@@ -113,7 +109,6 @@ func Run(clone string, parts []string) ([]Candidate, error) {
 	return Parse(bytes.NewReader(out))
 }
 
-// Missing lists what bench/ measures and candidates.yaml lacks, and candidates both measure.
 func Missing(f *candidates.File, listed Listed) []string {
 	parts := map[string]map[string]bool{}
 	for _, ps := range f.Functions {
@@ -151,7 +146,6 @@ func Missing(f *candidates.File, listed Listed) []string {
 	return out
 }
 
-// Check gives what bench/ measures in the parts (all when none) and what candidates.yaml lacks of it.
 func Check(clone string, parts []string) (Listed, []string, error) {
 	var l Listed
 	var err error

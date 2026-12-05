@@ -30,10 +30,9 @@ func (p Part) incomplete(gearLang string) []string {
 	var out []string
 	add := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
 	if p.Strong == "" {
-		switch s := p.Search; {
-		case s == nil:
+		if s := p.Search; s == nil {
 			add("search: the five classes (standard, complete, used, best per language, new) and the sources checked, or strong: why the implementation is strong enough, with the numbers")
-		default:
+		} else {
 			var missing []string
 			for _, class := range sortedKeys(s.classes()) {
 				if !s.classes()[class].given() {
