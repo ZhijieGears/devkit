@@ -1,0 +1,115 @@
+package candidates
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Incomplete lists what the released parts' records still lack (launchpad docs/platform/gears.md section 2.3): the
+// five classes and the sources checked, unless the part records why it is strong enough; the fit and roles of every
+// library candidate; readings exactly for the candidates measured; a reference; the delivery form when one was
+// measured or a candidate in another language is chosen; and the rewrite decision. Read checks the form of what is
+// written; parts not yet released may still be incomplete, so gears:sync reads every file and gearcheck reports this.
+func (f *File) Incomplete() []string {
+	var out []string
+	for _, name := range sortedKeys(f.Functions) {
+		for _, p := range f.Functions[name] {
+			if p.Status != "已发布" {
+				continue
+			}
+			for _, e := range p.incomplete(f.Lang) {
+				out = append(out, fmt.Sprintf("%s / %s: %s", name, p.Part, e))
+			}
+		}
+	}
+	return out
+}
+
+func (p Part) incomplete(gearLang string) []string {
+	var out []string
+	add := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
+	if p.Strong == "" {
+		switch s := p.Search; {
+		case s == nil:
+			add("search: the five classes (standard, complete, used, best per language, new) and the sources checked, or strong: why the implementation is strong enough, with the numbers")
+		default:
+			var missing []string
+			for _, class := range sortedKeys(s.classes()) {
+				if !s.classes()[class].given() {
+					missing = append(missing, class)
+				}
+			}
+			if len(missing) > 0 {
+				add("search lacks %s: name the candidates found, or none", strings.Join(missing, ", "))
+			}
+			if len(s.Sources) == 0 {
+				add("search lacks the sources checked")
+			}
+		}
+	}
+	var chosen *Candidate
+	libraries, references := 0, 0
+	delivered := []string{}
+	for i, c := range p.Candidates {
+		if c.Chosen {
+			chosen = &p.Candidates[i]
+		}
+		if c.Form != "" {
+			delivered = append(delivered, c.ListedName())
+			continue
+		}
+		if c.Own {
+			continue
+		}
+		libraries++
+		if slices.Contains(c.Roles, "reference") {
+			references++
+		}
+		if c.Fit == nil {
+			add("%q lacks fit: extras, released, commits, license_use, deploy, vulns (coverage when the part is per country or language)", c.Name)
+		}
+		measured := c.Measured() || p.measuredForm(c.Name)
+		switch {
+		case len(c.Roles) == 0:
+			add("%q lacks roles: measured, reference, blueprint (one or more)", c.Name)
+		case measured && !slices.Contains(c.Roles, "measured"):
+			add("%q has readings but not the role measured", c.Name)
+		case !measured && slices.Contains(c.Roles, "measured"):
+			add("%q has the role measured but no readings", c.Name)
+		}
+	}
+	if libraries > 0 && references == 0 {
+		add("no candidate has the role reference: the best fit at least serves as the reference")
+	}
+	if p.Rewrite == nil {
+		add("rewrite: the condition (none, slow, cheap, flawed) and why")
+	} else if chosen != nil && chosen.Own && chosen.Form == "" && p.Rewrite.Condition == "none" && libraries > 0 {
+		add("the own implementation is chosen over library candidates, but rewrite gives no condition")
+	}
+	foreign := chosen != nil && !chosen.Own && chosen.Form == "" && chosen.Lang != gearLang
+	switch {
+	case p.Delivery == nil && len(delivered) > 0:
+		add("delivered forms were measured (%s) but delivery does not say which form the leader takes and why", strings.Join(delivered, ", "))
+	case foreign:
+		add("%q is chosen in its own language %s, not the Gear's %s: choose the entry of its delivered form", chosen.Name, chosen.Lang, gearLang)
+	case p.Delivery != nil && !p.hasForm(p.Delivery.Candidate, p.Delivery.Form):
+		add("delivery chooses %s for %q, which has no readings in that form", p.Delivery.Form, p.Delivery.Candidate)
+	}
+	if p.Strong != "" && chosen != nil {
+		var passed, total int
+		if _, err := fmt.Sscanf(chosen.Cases, "%d/%d", &passed, &total); err != nil || passed != total {
+			add("strong needs the chosen implementation to pass every case (cases %q)", chosen.Cases)
+		}
+	}
+	return out
+}
+
+func (p Part) hasForm(name, form string) bool {
+	for _, c := range p.Candidates {
+		if c.Form == form && c.ListedName() == name+"@"+form && c.Measured() {
+			return true
+		}
+	}
+	return false
+}

@@ -229,7 +229,7 @@ func run(all bool, since string, race bool, tag string) ([]string, error) {
 	}
 	c.run("lint and format (golangci.yml)", func() error { return lint(mods) })
 	c.run("comments name their source (commentcheck)", commentSources)
-	c.run("candidates.yaml is well formed (launchpad checks the function names against its catalog)", candidatesFile)
+	c.run("candidates.yaml is well formed and its released parts complete (launchpad checks the function names against its catalog)", candidatesFile)
 	if s.bench && benchlist.Exists(".") {
 		c.run("every candidate bench/list prints is in candidates.yaml under the same part and name", candidateNames)
 	}
@@ -401,10 +401,16 @@ func commentSources() error {
 }
 
 func candidatesFile() error {
-	if _, errs := candidates.Read(".", nil); len(errs) > 0 {
-		for _, e := range errs {
-			fmt.Println(e)
+	f, errs := candidates.Read(".", nil)
+	if f != nil {
+		for _, e := range f.Incomplete() {
+			errs = append(errs, "candidates.yaml: released part "+e)
 		}
+	}
+	for _, e := range errs {
+		fmt.Println(e)
+	}
+	if len(errs) > 0 {
 		return failure(fmt.Sprintf("%d problems in candidates.yaml", len(errs)))
 	}
 	return nil

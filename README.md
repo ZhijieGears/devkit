@@ -19,7 +19,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 | 生成的代码与契约一致；契约与上一次发布比没有破坏性改动，除非升了主版本（oasdiff） | 有 `contract/openapi.yaml`，且改了 `contract/`、`gen/` 或依赖 |
 | 契约里 JSON 的属性名与参数名都是 snake_case（`header` 参数是 HTTP 头的名字，不查；`example`、`default`、`enum` 与 `x-` 下面是数据，不查），每个不合的报出行号与路径（JSON Pointer） | 有 `contract/openapi.yaml` |
 | 模块整洁；govulncheck（只报代码真的调到的已知漏洞）；交出去的模块（`bench/` 以外）的依赖只许宽松的许可证（go-licenses；它认不出的依赖人工核对后按模块与版本登记在 [`licenses.txt`](go/cmd/gearcheck/licenses.txt)，换了版本要重新核对） | 改了 `go.mod` 或 `go.sum` |
-| 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式（`candidates` 包：字段、状态、读数的轮数、没选的写理由、`same` 与 `load` 的读数齐不齐；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；`bench/` 以外每个 Go 模块的测试 | 每次 |
+| 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式与已发布的部分写全了没有（下面的“candidates.yaml”；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；`bench/` 以外每个 Go 模块的测试 | 每次 |
 | 有 `bench/list` 时，它打印的每个候选都要在 `candidates.yaml` 的同名部分里有同名的条目（`自己写` 对 `own: true`），全部不合的一起报出；`bench/` 下模块的测试（候选的正确性测试） | 改了 `bench/` 或 `candidates.yaml` |
 | 初始化时分配的内存（launchpad `docs/platform/performance.md` 第 2 节，下面的“初始化时的分配”） | 有 `cmd/gear-<名字>/`，契约里已有操作 |
 | 竞态检测 | `-race`：只给有并发代码的仓库 |
@@ -39,6 +39,53 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 - **Gear 自己的包**（模块路径下的，含 `gen/`）超了就报错，不能豁免：把它建的东西放进加载单位。
 - **别的包**（标准库不查）超过 256 B 的要有豁免：每个 Go 的 Gear 都带的（ogen 的运行时包与它们的依赖）列在 devkit 的 [`init-allocations.txt`](go/cmd/gearcheck/init-allocations.txt)，Gear 自己的依赖列在 Gear 根上的 `init-allocations.txt`。一行一个：包、最多允许分配多少（`512B`、`64KiB`、`2MiB`）、理由；`#` 开头是注释。超过它那一行的上限就报错，要重新核对理由；Gear 的文件里不再需要的行（包不再超、或不再链接）也报出来删掉。改这两个文件是改检查的豁免，先问维护者。
 - 契约还没有操作时骨架拒绝启动，这一步跳过。
+
+## candidates.yaml
+
+launchpad `docs/platform/gears.md` 2.3 节要记的东西，在 `candidates.yaml` 里这样写。`candidates` 包读它：`Read` 查格式（launchpad 的 `gears:sync` 生成 Gear 总览时也用它，格式不对就生成不了），`File.Incomplete` 查已发布的部分写全了没有（只有 gearcheck 查：还在比的部分可以先只列候选与用例通过数）。不认识的字段报错。
+
+```yaml
+lang: go                       # main 的语言
+load: {…}                      # 加载的读数，gearbench -load 写（下面的 gearbench）
+functions:
+  <功能目录里的功能名>:
+    - part: <部分名>
+      status: 已发布            # 未开始、进行中、已发布
+      country: ES              # 只适用于一个国家时
+      note: <这部分做什么、怎样比>
+      refs: [{title: <标准、法规或参照实现>, url: https://…}]
+      search:                  # 五类各找到了什么（候选的 name），没有写 none；查过的来源
+        standard: none
+        complete: [zint]
+        used: [zint, boombuler/barcode]
+        best: {go: [boombuler/barcode], rust: [rxing], c_cpp: [zint], python: none, java: [zxing], javascript: none}
+        new: none
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]
+      strong: <复查时现有的实现已经足够强：判断与数字>   # 写了就不要 search
+      delivery: {candidate: rxing, form: wasm, why: <为什么是这种交付形态>}
+      rewrite: {condition: flawed, why: <为什么>}        # none、slow、cheap、flawed
+      data_sources: [{for: ES, title: BOE, url: https://…}]   # 按国家或语言拆开的数据，每个国家或语言的来源
+      candidates:
+        - {own: true, lang: go, cases: 12/12, ns: […], cpu: […], alloc: […], mem: […], chosen: true, uses: [<它用的库与版本>]}
+        - {name: rxing, project: https://…, version: 0.9.4, lang: rust, license: Apache-2.0, roles: [measured, reference], fit: {extras: <它多支持的>, coverage: <覆盖的国家与语言>, released: 2025-11-02, commits: 87, license_use: project, deploy: <进程内/子进程/服务，要什么运行时与依赖，体积>, vulns: none}, cases: 12/12, ns: […], cpu: […], alloc: […], mem: […], why: <为什么没选>}
+        - {name: rxing, form: wasm, cases: 12/12, ns: […], cpu: […], alloc: […], mem: […], why: <为什么没选>}
+        - {name: zxing, project: https://…, lang: java, roles: [reference], fit: {…}, why: <明显落后的理由>}
+```
+
+| 字段 | 写法 |
+| --- | --- |
+| `search` | 2.3 节的五类：`standard`（标准组织或规范作者给的参照实现）、`complete`（功能最全）、`used`（使用最多）、`best`（`go`、`rust`、`c_cpp` 即 C/C++、`python`、`java`、`javascript` 各自最好的）、`new`（近两三年出现的）；每类是候选的 `name` 的列表，或 `none`。列出的名字都要是这一部分的候选（找到的每个项目都是候选）。`sources` 是查过的来源，不记搜索的关键词 |
+| `strong` | 复查已有的部分时，现有的实现已经足够强的判断与数字（要有数字）；写了就不要 `search`，选中的实现要用例全过 |
+| 候选的 `roles` | `measured`（实测）、`reference`（差分参照）、`blueprint`（重写的蓝本），一个或几个。有读数的（它或它的交付形态）必须有 `measured`，有 `measured` 的必须有读数；有别的项目做候选时，至少一个是 `reference` |
+| 候选的 `fit` | 适配五项：`extras`（它多支持而我们没做的，没有写 `none`）、`coverage`（按国家或语言的部分：覆盖哪些国家与语言）、`released`（最近一次发布的日期 `YYYY-MM-DD`，从没发布写 `none`）、`commits`（近一年的提交数）、`license_use`（`project` 能放进项目、`blueprint` 只能当蓝本、`none` 都不能）、`deploy`（部署成本）、`vulns`（OSV 查到的当前版本未修的漏洞，没有写 `none`）。功能范围的“用例过了几个”是 `cases` |
+| 读数的形态 | 候选自己的条目上的读数是原生形态（在它自己的语言里、用那种语言惯用的工具测）；交付形态的读数各占一行：`{name: <同一个候选>, form: wasm \| cgo \| service, …读数}`，只写读数、`cases`、`same`、`chosen`、`why`、`note`，项目、版本、许可、适配与用途在候选自己的条目上。gearbench 与 `bench/list` 叫它 `<名字>@<形态>`（自己写的是 `自己写@wasm`） |
+| `delivery` | 第一步领先的别的语言的候选（或用 Rust 重写的 `自己写`）选了哪种交付形态与为什么；测过交付形态的部分必须有，选的形态要有读数。选中的候选不是 Gear 的语言时，`chosen` 写在它交付形态的那一行 |
+| `rewrite` | 要不要自己重写：`none` 不重写，或按 2.3 节第三步的哪一条：`slow`（最好的候选性能也明显不够）、`cheap`（重写的代价很低）、`flawed`（所有候选都有缺陷，而我们的没有）；`why` 必写。选中 `自己写` 而另有候选时不能是 `none` |
+| `data_sources` | 按国家或语言拆开的数据：每个国家（ISO 3166-1 两位）或语言（BCP 47）一条或几条来源 |
+| 读数 | `cases`、`ns`、`cpu`、`alloc`、`mem`、`gpu`、`vram`、`same` 与顶层的 `load` 由 gearbench 写（下面的 gearbench）：耗时至少两轮、轮数相同，`mem` 一轮；有读数就要有 `cases` |
+| `chosen`、`why` | 已发布的部分正好一个 `chosen`，它要有读数；其余每一行都写 `why`：没选的理由，没测的写明显落后的理由。没测的候选只要 `name`、`project` 与 `lang`，版本与许可知道就写 |
+
+已发布的部分，gearcheck 报出缺的每一项（`search` 或 `strong`、每个候选的 `fit` 与 `roles`、`reference`、`rewrite`、`delivery`）。查不出来的留给审查：五类找得全不全（由不知道名单的子代理核对，launchpad `gears/CLAUDE.md`）、按国家或语言拆开的部分有没有写 `data_sources` 与 `coverage`。
 
 ## commentcheck
 

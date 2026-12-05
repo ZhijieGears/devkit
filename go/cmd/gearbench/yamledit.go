@@ -57,18 +57,11 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 		if m == nil || part == "" || len(m[1]) <= partIndent {
 			continue
 		}
-		var c struct {
-			Name string `yaml:"name"`
-			Own  bool   `yaml:"own"`
-		}
+		var c candidates.Candidate
 		if err := yaml.Load([]byte(m[2]), &c); err != nil {
 			return nil, fmt.Errorf("line %d: %w", i+1, err)
 		}
-		name := c.Name
-		if c.Own && name == "" {
-			name = own
-		}
-		k := [2]string{part, name}
+		k := [2]string{part, c.ListedName()}
 		r := readings[k]
 		if r == nil {
 			continue

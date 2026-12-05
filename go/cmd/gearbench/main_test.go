@@ -13,6 +13,7 @@ functions:
       candidates:
         - {own: true, lang: go, cases: 1/2, ns: [1, 2], cpu: [1, 2], alloc: [0, 0], mem: [5, 6], chosen: true, note: 旧}
         - {name: lib, project: https://example.com/lib, version: v1.0.0, lang: go, license: MIT, why: 慢}
+        - {name: lib, form: wasm, why: 更慢}
     - part: two words
       candidates:
         - {own: true, lang: go}
@@ -23,9 +24,10 @@ func TestSetReadingsChangesOnlyTheReadings(t *testing.T) {
 		return &Reading{Cases: c, NS: []int64{n, n + 1}, CPU: []int64{n, n}, Alloc: []int64{8, 8}, Mem: []int64{100}}
 	}
 	out, err := setReadings([]byte(doc), map[[2]string]*Reading{
-		{"身份证", own}:       r("2/2", 10),
-		{"身份证", "lib"}:     r("1/2", 20),
-		{"two words", own}: r("", 30),
+		{"身份证", own}:        r("2/2", 10),
+		{"身份证", "lib"}:      r("1/2", 20),
+		{"身份证", "lib@wasm"}: r("1/2", 40),
+		{"two words", own}:  r("", 30),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -34,6 +36,7 @@ func TestSetReadingsChangesOnlyTheReadings(t *testing.T) {
 		"cases: 1/2, ns: [1, 2], cpu: [1, 2], alloc: [0, 0], mem: [5, 6], chosen",
 		"cases: 2/2, ns: [10, 11], cpu: [10, 10], alloc: [8, 8], mem: [100], chosen",
 		"license: MIT, why: 慢}", "license: MIT, cases: 1/2, ns: [20, 21], cpu: [20, 20], alloc: [8, 8], mem: [100], why: 慢}",
+		"{name: lib, form: wasm, why: 更慢}", "{name: lib, form: wasm, cases: 1/2, ns: [40, 41], cpu: [40, 40], alloc: [8, 8], mem: [100], why: 更慢}",
 		"{own: true, lang: go}", "{own: true, lang: go, ns: [30, 31], cpu: [30, 30], alloc: [8, 8], mem: [100]}",
 	).Replace(doc)
 	if string(out) != want {

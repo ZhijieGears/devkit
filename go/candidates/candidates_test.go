@@ -1,6 +1,7 @@
 package candidates
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,5 +118,175 @@ func TestLoadReadings(t *testing.T) {
 				t.Errorf("errors %q do not mention %q", errs, tc.want)
 			}
 		})
+	}
+}
+
+func TestNotMeasuredNeedsOnlyNameAndProject(t *testing.T) {
+	inProgress := strings.Replace(good, "status: 已发布", "status: 进行中", 1)
+	ok := strings.Replace(inProgress, "    - {name: pubid", "    - {name: zxing, project: https://github.com/zxing/zxing, lang: java}\n    - {name: pubid", 1)
+	if errs := read(t, ok, nil); len(errs) != 0 {
+		t.Errorf("a candidate listed before it is measured: %v", errs)
+	}
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"no project":           {"project: https://github.com/zxing/zxing, ", "", "needs name and project"},
+		"measured, no version": {"lang: java}", "lang: java, cases: 1/3}", "needs name, project, version and license"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			errs := read(t, strings.Replace(ok, tc.from, tc.to, 1), nil)
+			if !strings.Contains(strings.Join(errs, "\n"), tc.want) {
+				t.Errorf("errors %q do not mention %q", errs, tc.want)
+			}
+		})
+	}
+	released := strings.NewReplacer(", chosen: true}", "}", "status: 进行中", "status: 已发布", "lang: java}", "lang: java, chosen: true}").Replace(ok)
+	if errs := strings.Join(read(t, released, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
+		t.Errorf("a candidate not measured cannot be chosen once released: %q", errs)
+	}
+}
+
+// complete is a released part with every item section 2.3 asks for.
+const complete = `lang: go
+functions:
+  读取:
+  - part: 读取
+    status: 已发布
+    search:
+      standard: none
+      complete: [zint]
+      used: [zint, pubid]
+      best: {go: none, rust: none, c_cpp: [zint], python: none, java: none, javascript: none}
+      new: none
+      sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]
+    rewrite: {condition: flawed, why: 唯一的完整实现要 cgo}
+    data_sources: [{for: ES, title: BOE, url: "https://www.boe.es/"}]
+    candidates:
+    - {own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], chosen: true}
+    - {name: zint, project: https://example.com/zint, version: 2.16.0, lang: c, license: BSD-3-Clause, roles: [measured, reference], fit: {extras: 多 40 种码制, released: 2025-08-01, commits: 120, license_use: project, deploy: 经 cgo，要 C 工具链, vulns: none}, cases: 3/3, ns: [30, 31], cpu: [30, 31], alloc: [1, 1], mem: [9], why: 慢约 3 倍}
+    - {name: zint, form: wasm, cases: 3/3, ns: [60, 61], cpu: [60, 61], alloc: [1, 1], mem: [90], why: 慢约 6 倍}
+    - {name: pubid, project: https://example.com/pubid, lang: ruby, roles: [blueprint], fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, why: 要另起 Ruby 进程，部署成本不相称}
+    delivery: {candidate: zint, form: wasm, why: 嵌进 Go 先用 WASM}
+`
+
+func incomplete(t *testing.T, body string) ([]string, []string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "candidates.yaml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, errs := Read(dir, nil)
+	if f == nil {
+		t.Fatalf("does not parse: %v", errs)
+	}
+	return errs, f.Incomplete()
+}
+
+func TestCompleteRecord(t *testing.T) {
+	errs, inc := incomplete(t, complete)
+	if len(errs) != 0 || len(inc) != 0 {
+		t.Fatalf("a complete record: format %v, incomplete %v", errs, inc)
+	}
+	b, err := json.Marshal(mustRead(t, complete).Functions["读取"][0].Search)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"standard":[],"complete":["zint"]`; !strings.Contains(string(b), want) {
+		t.Errorf("JSON %s lacks %s: none is an empty list", b, want)
+	}
+}
+
+func mustRead(t *testing.T, body string) *File {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "candidates.yaml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := Read(dir, nil)
+	return f
+}
+
+func TestRecordForm(t *testing.T) {
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"class names no candidate":       {"complete: [zint]", "complete: [zxing]", `names "zxing", which is not a candidate`},
+		"class neither list nor none":    {"standard: none", "standard: 无", "a list of candidate names, or none"},
+		"delivered form unknown":         {"form: wasm, cases", "form: jni, cases", `form "jni" is not one of`},
+		"delivered without its entry":    {"{name: zint, form: wasm", "{name: zxing, form: wasm", `needs the candidate "zxing" itself`},
+		"delivered entry with a project": {"{name: zint, form: wasm,", "{name: zint, form: wasm, project: https://x,", "only the readings of a delivered form"},
+		"listed twice":                   {"{name: pubid,", "{name: zint,", `"zint" listed twice`},
+		"role unknown":                   {"roles: [blueprint]", "roles: [baseline]", `role "baseline"`},
+		"fit without commits":            {"commits: 120, ", "", "fit needs extras"},
+		"fit date":                       {"released: 2025-08-01", "released: 2025-08", "not YYYY-MM-DD or none"},
+		"fit licence use":                {"license_use: project", "license_use: yes", `license_use="yes"`},
+		"delivery of no candidate":       {"delivery: {candidate: zint", "delivery: {candidate: zxing", `delivery names "zxing"`},
+		"delivery without why":           {", why: 嵌进 Go 先用 WASM}", "}", "delivery needs a form"},
+		"rewrite condition":              {"condition: flawed", "condition: 3", "rewrite needs a condition"},
+		"strong without numbers":         {"    rewrite:", "    strong: 已经够快\n    rewrite:", "strong needs the numbers"},
+		"data source without for":        {"{for: ES, ", "{", "data source"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			errs := read(t, strings.Replace(complete, tc.from, tc.to, 1), nil)
+			if !strings.Contains(strings.Join(errs, "\n"), tc.want) {
+				t.Errorf("errors %q do not mention %q", errs, tc.want)
+			}
+		})
+	}
+}
+
+func TestIncompleteRecord(t *testing.T) {
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"a class left out":          {"      new: none\n", "", "search lacks new"},
+		"a language left out":       {"java: none, ", "", "search lacks best.java"},
+		"no sources":                {"      sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]\n", "", "search lacks the sources"},
+		"no fit":                    {"fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, ", "", `"pubid" lacks fit`},
+		"no roles":                  {"roles: [blueprint], ", "", `"pubid" lacks roles`},
+		"measured without the role": {"roles: [measured, reference]", "roles: [reference]", `"zint" has readings but not the role measured`},
+		"the role without readings": {"roles: [blueprint]", "roles: [measured, blueprint]", `"pubid" has the role measured but no readings`},
+		"no reference":              {"roles: [measured, reference]", "roles: [measured]", "no candidate has the role reference"},
+		"no rewrite":                {"    rewrite: {condition: flawed, why: 唯一的完整实现要 cgo}\n", "", "rewrite: the condition"},
+		"own chosen, no condition":  {"condition: flawed", "condition: none", "gives no condition"},
+		"delivered, no delivery":    {"    delivery: {candidate: zint, form: wasm, why: 嵌进 Go 先用 WASM}\n", "", "delivery does not say"},
+		"delivery form unmeasured":  {"delivery: {candidate: zint, form: wasm", "delivery: {candidate: zint, form: cgo", "no readings in that form"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := strings.Replace(complete, tc.from, tc.to, 1)
+			if body == complete {
+				t.Fatalf("%q not in the record", tc.from)
+			}
+			_, inc := incomplete(t, body)
+			if !strings.Contains(strings.Join(inc, "\n"), tc.want) {
+				t.Errorf("incomplete %q does not mention %q", inc, tc.want)
+			}
+		})
+	}
+}
+
+func TestChosenInAnotherLanguage(t *testing.T) {
+	body := strings.NewReplacer(", chosen: true}", "}", "why: 慢约 6 倍}", "chosen: true}").Replace(complete)
+	body = strings.Replace(body, "{own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100]}", "{own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], why: 慢}", 1)
+	if errs, inc := incomplete(t, body); len(errs) != 0 || len(inc) != 0 {
+		t.Fatalf("the delivered form of a C library chosen: format %v, incomplete %v", errs, inc)
+	}
+	native := strings.NewReplacer("chosen: true}", "why: 慢约 6 倍}", "why: 慢约 3 倍}", "chosen: true}").Replace(body)
+	if _, inc := incomplete(t, native); !strings.Contains(strings.Join(inc, "\n"), "chosen in its own language c") {
+		t.Errorf("the native entry of a C library chosen in a Go Gear: %q", inc)
+	}
+}
+
+func TestNoSearch(t *testing.T) {
+	f := mustRead(t, complete)
+	f.Functions["读取"][0].Search = nil
+	if inc := strings.Join(f.Incomplete(), "\n"); !strings.Contains(inc, "search: the five classes") {
+		t.Errorf("no search: %q", inc)
+	}
+}
+
+func TestStrongEnoughNeedsNoSearch(t *testing.T) {
+	f := mustRead(t, strings.Replace(complete, "    search:\n", "    strong: 用例 3/3 全过，每个值 10 ns、常驻 100 B，换实现对项目没有差别\n    search:\n", 1))
+	f.Functions["读取"][0].Search = nil
+	if inc := f.Incomplete(); len(inc) != 0 {
+		t.Errorf("a strong-enough part without the search: %v", inc)
+	}
+	f.Functions["读取"][0].Candidates[0].Cases = "2/3"
+	if inc := strings.Join(f.Incomplete(), "\n"); !strings.Contains(inc, "pass every case") {
+		t.Errorf("strong with a case failing: %q", inc)
 	}
 }

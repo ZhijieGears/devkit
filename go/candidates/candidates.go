@@ -3,6 +3,7 @@ package candidates
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -46,13 +47,105 @@ type UnitLoad struct {
 	Mem  []int64 `yaml:"mem" json:"mem"`
 }
 
+// Part is one part of a catalog function and its record (launchpad docs/platform/gears.md section 2.3): the search
+// for candidates in five classes (or, for an existing part already strong enough, the judgment that it is), the
+// delivery form chosen for a leading candidate in another language, the rewrite decision, the data sources per
+// country or language, and the candidates.
 type Part struct {
-	Part       string      `yaml:"part" json:"part"`
-	Status     string      `yaml:"status" json:"status"`
-	Country    string      `yaml:"country,omitempty" json:"country,omitempty"`
-	Note       string      `yaml:"note,omitempty" json:"note,omitempty"`
-	Refs       []Ref       `yaml:"refs,omitempty" json:"refs,omitempty"`
-	Candidates []Candidate `yaml:"candidates,omitempty" json:"candidates,omitempty"`
+	Part        string       `yaml:"part" json:"part"`
+	Status      string       `yaml:"status" json:"status"`
+	Country     string       `yaml:"country,omitempty" json:"country,omitempty"`
+	Note        string       `yaml:"note,omitempty" json:"note,omitempty"`
+	Refs        []Ref        `yaml:"refs,omitempty" json:"refs,omitempty"`
+	Search      *Search      `yaml:"search,omitempty" json:"search,omitempty"`
+	Strong      string       `yaml:"strong,omitempty" json:"strong,omitempty"`
+	Delivery    *Delivery    `yaml:"delivery,omitempty" json:"delivery,omitempty"`
+	Rewrite     *Rewrite     `yaml:"rewrite,omitempty" json:"rewrite,omitempty"`
+	DataSources []DataSource `yaml:"data_sources,omitempty" json:"data_sources,omitempty"`
+	Candidates  []Candidate  `yaml:"candidates,omitempty" json:"candidates,omitempty"`
+}
+
+// Search is what was found in each of the five classes, by candidate name, and where it was looked for.
+type Search struct {
+	Standard Found    `yaml:"standard" json:"standard"`
+	Complete Found    `yaml:"complete" json:"complete"`
+	Used     Found    `yaml:"used" json:"used"`
+	Best     Best     `yaml:"best" json:"best"`
+	New      Found    `yaml:"new" json:"new"`
+	Sources  []string `yaml:"sources" json:"sources"`
+}
+
+// Best is the best implementation in each of the six languages section 2.3 names; CCpp is C or C++.
+type Best struct {
+	Go         Found `yaml:"go" json:"go"`
+	Rust       Found `yaml:"rust" json:"rust"`
+	CCpp       Found `yaml:"c_cpp" json:"c_cpp"`
+	Python     Found `yaml:"python" json:"python"`
+	Java       Found `yaml:"java" json:"java"`
+	JavaScript Found `yaml:"javascript" json:"javascript"`
+}
+
+// Found is a class's candidate names, or none: written `none` in the YAML and [] in the JSON. A class left out
+// decodes as neither, which the completeness check reports.
+type Found struct {
+	Names []string
+	None  bool
+}
+
+func (f *Found) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode && n.Value == "none" {
+		f.None = true
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		return fmt.Errorf("line %d: a class is a list of candidate names, or none", n.Line)
+	}
+	return n.Decode(&f.Names)
+}
+
+func (f Found) MarshalJSON() ([]byte, error) {
+	if f.Names == nil {
+		if f.None {
+			return []byte("[]"), nil
+		}
+		return []byte("null"), nil
+	}
+	return json.Marshal(f.Names)
+}
+
+func (f Found) given() bool { return f.None || len(f.Names) > 0 }
+
+func (s *Search) classes() map[string]Found {
+	return map[string]Found{
+		"standard": s.Standard, "complete": s.Complete, "used": s.Used, "new": s.New,
+		"best.go": s.Best.Go, "best.rust": s.Best.Rust, "best.c_cpp": s.Best.CCpp,
+		"best.python": s.Best.Python, "best.java": s.Best.Java, "best.javascript": s.Best.JavaScript,
+	}
+}
+
+// Forms a candidate is delivered in besides its own (native) form, section 2.3 step two.
+var Forms = []string{"wasm", "cgo", "service"}
+
+type Delivery struct {
+	Candidate string `yaml:"candidate" json:"candidate"`
+	Form      string `yaml:"form" json:"form"`
+	Why       string `yaml:"why" json:"why"`
+}
+
+// Rewrite conditions of section 2.3 step three: slow is the best candidate clearly too slow, cheap a rewrite
+// that costs very little, flawed every candidate with a defect we can show ours lacks.
+var RewriteConditions = []string{"none", "slow", "cheap", "flawed"}
+
+type Rewrite struct {
+	Condition string `yaml:"condition" json:"condition"`
+	Why       string `yaml:"why" json:"why"`
+}
+
+// DataSource is where the data of one country (ISO 3166-1 alpha-2) or language (BCP 47) is built from.
+type DataSource struct {
+	For   string `yaml:"for" json:"for"`
+	Title string `yaml:"title" json:"title"`
+	URL   string `yaml:"url,omitempty" json:"url,omitempty"`
 }
 
 type Ref struct {
@@ -65,9 +158,12 @@ type Candidate struct {
 	Name    string `yaml:"name,omitempty" json:"name,omitempty"`
 	Project string `yaml:"project,omitempty" json:"project,omitempty"`
 	Version string `yaml:"version,omitempty" json:"version,omitempty"`
-	Lang    string `yaml:"lang" json:"lang"`
-	License string `yaml:"license,omitempty" json:"license,omitempty"`
-	Cases   string `yaml:"cases,omitempty" json:"cases,omitempty"`
+	Lang    string `yaml:"lang,omitempty" json:"lang,omitempty"`
+	License string   `yaml:"license,omitempty" json:"license,omitempty"`
+	Form    string   `yaml:"form,omitempty" json:"form,omitempty"`
+	Roles   []string `yaml:"roles,omitempty" json:"roles,omitempty"`
+	Fit     *Fit     `yaml:"fit,omitempty" json:"fit,omitempty"`
+	Cases   string   `yaml:"cases,omitempty" json:"cases,omitempty"`
 	Rounds  `yaml:",inline" json:",inline"`
 	Same    *Same    `yaml:"same,omitempty" json:"same,omitempty"`
 	Chosen  bool     `yaml:"chosen,omitempty" json:"chosen,omitempty"`
@@ -78,12 +174,60 @@ type Candidate struct {
 
 const OwnName = "自己写"
 
-func (c Candidate) ListedName() string {
-	if c.Own && c.Name == "" {
-		return OwnName
-	}
-	return c.Name
+// Roles a candidate plays (section 2.3): measured, the reference whose outputs ours are compared with, the
+// blueprint a rewrite follows.
+var Roles = []string{"measured", "reference", "blueprint"}
+
+// LicenseUses: the licence lets the candidate into the project (and so serve as a blueprint), only serve as a
+// blueprint, or neither.
+var LicenseUses = []string{"project", "blueprint", "none"}
+
+// Fit is the five fit items of section 2.3 for a library candidate, measured or not. Function scope is also the
+// candidate's cases.
+type Fit struct {
+	Extras     string `yaml:"extras" json:"extras"`
+	Coverage   string `yaml:"coverage,omitempty" json:"coverage,omitempty"`
+	Released   string `yaml:"released" json:"released"`
+	Commits    *int   `yaml:"commits" json:"commits"`
+	LicenseUse string `yaml:"license_use" json:"license_use"`
+	Deploy     string `yaml:"deploy" json:"deploy"`
+	Vulns      string `yaml:"vulns" json:"vulns"`
 }
+
+var releasedDate = regexp.MustCompile(`^(none|\d{4}-\d{2}-\d{2})$`)
+
+func (f *Fit) problems() []string {
+	var out []string
+	if f.Extras == "" || f.Released == "" || f.Commits == nil || f.LicenseUse == "" || f.Deploy == "" || f.Vulns == "" {
+		out = append(out, "fit needs extras, released, commits, license_use, deploy and vulns")
+	}
+	if f.Released != "" && !releasedDate.MatchString(f.Released) {
+		out = append(out, fmt.Sprintf("fit released=%q is not YYYY-MM-DD or none", f.Released))
+	}
+	if f.Commits != nil && *f.Commits < 0 {
+		out = append(out, "fit commits is negative")
+	}
+	if f.LicenseUse != "" && !slices.Contains(LicenseUses, f.LicenseUse) {
+		out = append(out, fmt.Sprintf("fit license_use=%q is not one of %v", f.LicenseUse, LicenseUses))
+	}
+	return out
+}
+
+// ListedName is how bench/list, bench/native.yaml and the correctness test name the entry: the candidate's name
+// (自己写 for the own implementation), and @<form> for the readings of a delivered form.
+func (c Candidate) ListedName() string {
+	n := c.Name
+	if c.Own && n == "" {
+		n = OwnName
+	}
+	if c.Form != "" {
+		n += "@" + c.Form
+	}
+	return n
+}
+
+// Measured is whether the entry has readings or a case count.
+func (c Candidate) Measured() bool { return c.Cases != "" || !c.Rounds.empty() }
 
 type Same struct {
 	NS    []int64 `yaml:"ns" json:"ns"`
@@ -158,9 +302,13 @@ type Rounds struct {
 	VRAM  []int64 `yaml:"vram,omitempty" json:"vram,omitempty"`
 }
 
+func (r Rounds) empty() bool {
+	return len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0
+}
+
 func (c Candidate) measurementProblem(released bool) string {
 	r := c.Rounds
-	if len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0 {
+	if r.empty() {
 		if c.Chosen && released {
 			return "chosen without readings"
 		}
@@ -224,48 +372,135 @@ func Read(clone string, functions []string) (*File, []string) {
 	for _, name := range sortedKeys(f.Functions) {
 		for _, p := range f.Functions[name] {
 			label := fmt.Sprintf("%s: %s / %s", path, name, p.Part)
-			if !slices.Contains(Statuses, p.Status) {
-				errs = append(errs, fmt.Sprintf("%s: status=%q", label, p.Status))
-			}
-			if p.Country != "" && !countryCode.MatchString(p.Country) {
-				errs = append(errs, fmt.Sprintf("%s: country=%q is not an ISO 3166-1 alpha-2 code", label, p.Country))
-			}
-			for _, r := range p.Refs {
-				if r.Title == "" || r.URL != "" && !strings.HasPrefix(r.URL, "https://") {
-					errs = append(errs, fmt.Sprintf("%s: ref %q needs a title and an https URL or none", label, r.Title))
-				}
-			}
-			chosen := 0
-			for _, c := range p.Candidates {
-				if c.Chosen {
-					chosen++
-				}
-				if c.Lang == "" {
-					errs = append(errs, fmt.Sprintf("%s: candidate needs a lang (any language)", label))
-				}
-				if !c.Own && (c.Name == "" || c.Project == "" || c.Version == "" || c.License == "") {
-					errs = append(errs, label+": a library candidate needs name, project, version and license")
-				}
-				if !c.Chosen && c.Why == "" && p.Status == "已发布" {
-					errs = append(errs, fmt.Sprintf("%s: %q not chosen without a why", label, c.Name))
-				}
-				if m := c.measurementProblem(p.Status == "已发布"); m != "" {
-					errs = append(errs, fmt.Sprintf("%s: %q %s", label, c.Name, m))
-				}
-				if m := c.sameProblem(); m != "" {
-					errs = append(errs, fmt.Sprintf("%s: %q %s", label, c.Name, m))
-				}
-				if c.Cases != "" && !validCases(c.Cases) {
-					errs = append(errs, fmt.Sprintf("%s: cases=%q is not passed/total", label, c.Cases))
-				}
-			}
-			if p.Status == "已发布" && chosen != 1 {
-				errs = append(errs, fmt.Sprintf("%s: released with %d chosen candidates", label, chosen))
+			for _, e := range p.problems() {
+				errs = append(errs, label+": "+e)
 			}
 		}
 	}
 	return &f, errs
 }
+
+func (p Part) problems() []string {
+	var errs []string
+	add := func(format string, a ...any) { errs = append(errs, fmt.Sprintf(format, a...)) }
+	released := p.Status == "已发布"
+	if !slices.Contains(Statuses, p.Status) {
+		add("status=%q", p.Status)
+	}
+	if p.Country != "" && !countryCode.MatchString(p.Country) {
+		add("country=%q is not an ISO 3166-1 alpha-2 code", p.Country)
+	}
+	for _, r := range p.Refs {
+		if r.Title == "" || !httpsOrNone(r.URL) {
+			add("ref %q needs a title and an https URL or none", r.Title)
+		}
+	}
+	for _, d := range p.DataSources {
+		if d.For == "" || d.Title == "" || !httpsOrNone(d.URL) {
+			add("data source %q needs for (a country or language), a title and an https URL or none", d.Title)
+		}
+	}
+	libraries := map[string]Candidate{}
+	listed := map[string]bool{}
+	for _, c := range p.Candidates {
+		if listed[c.ListedName()] {
+			add("%q listed twice", c.ListedName())
+		}
+		listed[c.ListedName()] = true
+		if c.Form == "" && !c.Own {
+			libraries[c.Name] = c
+		}
+	}
+	chosen := 0
+	for _, c := range p.Candidates {
+		n := c.ListedName()
+		if c.Chosen {
+			chosen++
+		}
+		for _, r := range c.Roles {
+			if !slices.Contains(Roles, r) {
+				add("%q role %q is not one of %v", n, r, Roles)
+			}
+		}
+		if c.Fit != nil {
+			for _, e := range c.Fit.problems() {
+				add("%q %s", n, e)
+			}
+		}
+		switch {
+		case c.Form != "":
+			if !slices.Contains(Forms, c.Form) {
+				add("%q form %q is not one of %v (leave it out for the native form)", n, c.Form, Forms)
+			}
+			if _, ok := libraries[c.Name]; !ok && !c.Own {
+				add("%q holds the readings of a delivered form: the part needs the candidate %q itself", n, c.Name)
+			}
+			if c.Project != "" || c.Version != "" || c.License != "" || c.Lang != "" || c.Fit != nil || len(c.Roles) > 0 || len(c.Uses) > 0 {
+				add("%q holds only the readings of a delivered form: project, version, lang, license, fit, roles and uses are on the candidate's own entry", n)
+			}
+		case c.Lang == "":
+			add("%q needs a lang (any language)", n)
+		}
+		switch {
+		case c.Form != "" || c.Own:
+		case c.Measured() && (c.Name == "" || c.Project == "" || c.Version == "" || c.License == ""):
+			add("a measured library candidate needs name, project, version and license")
+		case !c.Measured() && (c.Name == "" || c.Project == ""):
+			add("a library candidate not measured needs name and project (version and license if known)")
+		}
+		if !c.Chosen && c.Why == "" && released {
+			add("%q not chosen without a why (for a candidate not measured, the reason it is clearly behind)", n)
+		}
+		if m := c.measurementProblem(released); m != "" {
+			add("%q %s", n, m)
+		}
+		if m := c.sameProblem(); m != "" {
+			add("%q %s", n, m)
+		}
+		if c.Cases != "" && !validCases(c.Cases) {
+			add("cases=%q is not passed/total", c.Cases)
+		}
+	}
+	if released && chosen != 1 {
+		add("released with %d chosen candidates", chosen)
+	}
+	if s := p.Search; s != nil {
+		for _, class := range sortedKeys(s.classes()) {
+			for _, cn := range s.classes()[class].Names {
+				if _, ok := libraries[cn]; !ok {
+					add("search %s names %q, which is not a candidate of the part (every project found is a candidate)", class, cn)
+				}
+			}
+		}
+	}
+	if p.Strong != "" && !strings.ContainsAny(p.Strong, "0123456789") {
+		add("strong needs the numbers that show the implementation is strong enough")
+	}
+	if d := p.Delivery; d != nil {
+		if _, ok := libraries[d.Candidate]; !ok && d.Candidate != OwnName {
+			add("delivery names %q, which is not a candidate of the part", d.Candidate)
+		}
+		if !slices.Contains(Forms, d.Form) || d.Why == "" {
+			add("delivery needs a form (one of %v) and a why", Forms)
+		}
+	}
+	if r := p.Rewrite; r != nil && (!slices.Contains(RewriteConditions, r.Condition) || r.Why == "") {
+		add("rewrite needs a condition (one of %v) and a why", RewriteConditions)
+	}
+	return errs
+}
+
+// measuredForm is whether a delivered form of the candidate has readings.
+func (p Part) measuredForm(name string) bool {
+	for _, c := range p.Candidates {
+		if c.Form != "" && !c.Own && c.Name == name && c.Measured() {
+			return true
+		}
+	}
+	return false
+}
+
+func httpsOrNone(u string) bool { return u == "" || strings.HasPrefix(u, "https://") }
 
 func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
