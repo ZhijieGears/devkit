@@ -334,3 +334,28 @@ func TestStrongEnoughNeedsNoSearch(t *testing.T) {
 		t.Errorf("strong with a case failing: %q", inc)
 	}
 }
+
+// A table the project provides (launchpad docs/platform/gears.md section 3.3) has no implementation to compare: the
+// code reading it is the part that reads the data packages. Released, it needs only the note saying so; it records no
+// candidates, search, strong, delivery or rewrite.
+func TestProvidedTable(t *testing.T) {
+	const provided = `lang: go
+functions:
+  码表:
+  - part: 国家与地区（ISO 3166-1）
+    status: 已发布
+    provided: 由项目提供，从项目的 CSV 构建；读它的代码是“数据包按代码与日期查”
+`
+	errs, inc := incomplete(t, provided)
+	if len(errs) != 0 || len(inc) != 0 {
+		t.Errorf("a released provided table: %v %v", errs, inc)
+	}
+	withCandidate := provided + "    candidates:\n    - {own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], chosen: true}\n"
+	if errs := read(t, withCandidate, nil); !strings.Contains(strings.Join(errs, "\n"), "provided") {
+		t.Errorf("a provided table listing candidates: %q", errs)
+	}
+	withRewrite := provided + "    rewrite: {condition: none, why: 项目提供}\n"
+	if errs := read(t, withRewrite, nil); !strings.Contains(strings.Join(errs, "\n"), "provided") {
+		t.Errorf("a provided table with a rewrite: %q", errs)
+	}
+}

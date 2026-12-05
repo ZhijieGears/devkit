@@ -50,7 +50,8 @@ type UnitLoad struct {
 // Part is one part of a catalog function and its record (launchpad docs/platform/gears.md section 2.3): the search
 // for candidates in five classes (or, for an existing part already strong enough, the judgment that it is), the
 // delivery form chosen for a leading candidate in another language, the rewrite decision, the data sources per
-// country or language, and the candidates.
+// country or language, and the candidates. Provided says why the part is a table the project provides (section 3.3):
+// there is no implementation to compare, so it records no candidates, search, strong, delivery or rewrite.
 type Part struct {
 	Part        string       `yaml:"part" json:"part"`
 	Status      string       `yaml:"status" json:"status"`
@@ -60,6 +61,7 @@ type Part struct {
 	Search      *Search      `yaml:"search,omitempty" json:"search,omitempty"`
 	Strong      string       `yaml:"strong,omitempty" json:"strong,omitempty"`
 	Rate        bool         `yaml:"rate,omitempty" json:"rate,omitempty"`
+	Provided    string       `yaml:"provided,omitempty" json:"provided,omitempty"`
 	Delivery    *Delivery    `yaml:"delivery,omitempty" json:"delivery,omitempty"`
 	Rewrite     *Rewrite     `yaml:"rewrite,omitempty" json:"rewrite,omitempty"`
 	DataSources []DataSource `yaml:"data_sources,omitempty" json:"data_sources,omitempty"`
@@ -455,7 +457,10 @@ func (p Part) problems() []string {
 			add("cases=%q is not passed/total", c.Cases)
 		}
 	}
-	if released && chosen != 1 {
+	if p.Provided != "" && (len(p.Candidates) > 0 || p.Search != nil || p.Strong != "" || p.Delivery != nil || p.Rewrite != nil || p.Rate) {
+		add("provided: a table the project provides compares no implementations, so it lists no candidates, search, strong, rate, delivery or rewrite")
+	}
+	if released && chosen != 1 && p.Provided == "" {
 		add("released with %d chosen candidates", chosen)
 	}
 	if s := p.Search; s != nil {

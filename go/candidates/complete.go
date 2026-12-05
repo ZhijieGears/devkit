@@ -10,7 +10,7 @@ import (
 // five classes and the sources checked, unless the part records why it is strong enough; the fit of every library candidate and the roles of every
 // one measured or used (a candidate left clearly behind gives its reason instead); readings exactly for the candidates measured; a reference; the delivery form when one was
 // measured or a candidate in another language is chosen; and the rewrite decision. Read checks the form of what is
-// written; parts not yet released may still be incomplete, so gears:sync reads every file and gearcheck reports this.
+// written; a table the project provides (provided) needs none of this; parts not yet released may still be incomplete, so gears:sync reads every file and gearcheck reports this.
 func (f *File) Incomplete() []string {
 	var out []string
 	for _, name := range sortedKeys(f.Functions) {
@@ -29,6 +29,9 @@ func (f *File) Incomplete() []string {
 func (p Part) incomplete(gearLang string) []string {
 	var out []string
 	add := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
+	if p.Provided != "" {
+		return nil
+	}
 	if p.Strong == "" {
 		if s := p.Search; s == nil {
 			add("search: the five classes (standard, complete, used, best per language, new) and the sources checked, or strong: why the implementation is strong enough, with the numbers")
