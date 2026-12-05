@@ -11,7 +11,7 @@
 Gear 与共用库的全部检查，本地与 CI 跑同一个（CI 由 `ZhijieGears/.github` 的 `go-gear.yml` 调用）。在克隆或 worktree 的根目录运行：
 
 ```sh
-go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <提交>] [-race] [-tag v<版本>]
+go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <提交>] [-race] [-tag v<版本>] [-wait <时长>]
 ```
 
 | 步骤 | 什么时候跑 |
@@ -30,7 +30,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 - “整洁”与“生成的代码最新”比的是工具运行前后的文件，没提交的改动不算错。
 - 本机装了同一版本的 `golangci-lint` 就用它，否则 `go run`。
 - 同一台机器上几个 gearcheck 一起跑时，golangci-lint 排队（`run.allow-serial-runners`），不报 “parallel golangci-lint is running”。
-- 有 `gearbench` 在量时先等它量完（共享它的锁）。
+- 有 `gearbench` 在量时先等它量完（共享它的锁）：开始等时与之后每分钟报一次锁在谁手里（进程号、量的是哪个仓库的哪些部分、从什么时候开始）。`-wait <时长>`（如 `15m`）给等待设上限，到了就报出锁在谁手里并以退出码 3 结束（检查失败是 1），不必在外面套 `timeout`；默认不设上限。
 
 ### 初始化时的分配
 
@@ -114,7 +114,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> [-load] <部分�
 go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/results/<那次> [<部分名>…]   # 只把已有的结果写回
 ```
 
-- **一台机器同一时间只量一个，量时不跑检查**：用系统临时目录里的 `gearbench.lock` 排队，别的 Gear、别的 worktree 正在量时等它量完；`gearcheck` 共享同一把锁，量的时候检查等着，检查在跑时测量等着。
+- **一台机器同一时间只量一个，量时不跑检查**：用系统临时目录里的 `gearbench.lock` 排队，别的 Gear、别的 worktree 正在量时等它量完；`gearcheck` 共享同一把锁，量的时候检查等着，检查在跑时测量等着。量的时候在锁文件里记下进程号、`gearbench <部分名>… in <目录>` 与开始的时间，放开锁时清空；等着的一方开始等时与之后每分钟把它报出来（记录的进程已经不在时不信它）。
 - **直接量，不等机器空下来**（理由见 launchpad `docs/platform/gears.md` 2.3 节“怎样测”）：每轮量完算这一轮里别的程序（全机的 CPU 减去这次测量自己起的进程）用了多少核，记在这一轮原始输出的最后一行，不重量；读数可疑的部分自己单独重测。要门槛的给 `-quiet <核数>`：每轮开始前别的程序 5 秒内平均超过它就等，每分钟报一次最忙的进程，一轮里超过它就作废重量（机器常驻的远程桌面与桌面环境约 0.3 核，编译、测试一来就是一两个核）。
 - **电源模式**：开始时记下原来的模式、切到 performance，结束时（包括被 Ctrl-C 或 SIGTERM 停下）切回去；没有 `powerprofilesctl` 的机器不切。
 - **轮次**：默认两轮（`-rounds`），每轮每个候选跑 5 次取中位数（`-count`）；每轮的原始输出写在 `bench/results/<日期>-<提交>/round-N.txt`（`-name` 改名），开头记电源模式、Go 版本、CPU、内核、提交与时间。

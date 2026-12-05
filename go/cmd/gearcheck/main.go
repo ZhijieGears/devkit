@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v4"
 
@@ -48,21 +49,29 @@ func main() {
 	since := flag.String("since", "", "run the steps the changes since this commit need (CI: the commit before the push)")
 	race := flag.Bool("race", false, "run the tests with the race detector")
 	tag := flag.String("tag", "", "a release tag to check against the contract's info.version")
+	wait := flag.Duration("wait", 0, "most time to wait for a running measurement (gearbench) to finish, e.g. 15m; 0: no bound. Past it gearcheck exits with status 3")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage, in the root of a Gear's or shared library's clone or worktree:\n  gearcheck [-all | -since REV] [-race] [-tag vX.Y.Z]\nby default it runs the steps the changes since the branch left origin/main need")
+		fmt.Fprintln(os.Stderr, "usage, in the root of a Gear's or shared library's clone or worktree:\n  gearcheck [-all | -since REV] [-race] [-tag vX.Y.Z] [-wait DURATION]\nby default it runs the steps the changes since the branch left origin/main need")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	failed, err := run(*all, *since, *race, *tag)
+	failed, err := run(*all, *since, *race, *tag, *wait)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gearcheck:", err)
-		os.Exit(1)
+		os.Exit(exitStatus(err))
 	}
 	if len(failed) > 0 {
 		fmt.Printf("\n%d checks failed:\n  %s\n", len(failed), strings.Join(failed, "\n  "))
 		os.Exit(1)
 	}
 	fmt.Println("\nall checks passed")
+}
+
+func exitStatus(err error) int {
+	if errors.Is(err, machinelock.ErrWaited) {
+		return 3
+	}
+	return 1
 }
 
 type checks struct {
@@ -186,11 +195,11 @@ func modules() ([]string, error) {
 	return dirs, nil
 }
 
-func run(all bool, since string, race bool, tag string) ([]string, error) {
+func run(all bool, since string, race bool, tag string, wait time.Duration) ([]string, error) {
 	if _, err := os.Stat(".git"); err != nil {
 		return nil, errors.New("run it in the root of a clone or worktree")
 	}
-	unlock, err := machinelock.Take(false, "gearcheck: a timed measurement (gearbench) is running; waiting for it", os.Stderr)
+	unlock, err := machinelock.Take(false, "gearcheck", "", wait, os.Stderr)
 	if err != nil {
 		return nil, err
 	}

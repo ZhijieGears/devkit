@@ -249,7 +249,15 @@ func setPower(p string) {
 }
 
 func measure(cands []Candidate, natives []benchlist.Native, parts []string, load bool, rounds, count int, name string, quiet float64) (string, error) {
-	unlock, err := machinelock.Take(true, "gearbench: a measurement or a check is running; waiting for it", os.Stderr)
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	what := "gearbench " + strings.Join(parts, " ")
+	if load {
+		what += " -load"
+	}
+	unlock, err := machinelock.Take(true, "gearbench", what+" in "+wd, 0, os.Stderr)
 	if err != nil {
 		return "", err
 	}
