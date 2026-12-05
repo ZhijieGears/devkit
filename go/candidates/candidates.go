@@ -154,11 +154,11 @@ type Ref struct {
 }
 
 type Candidate struct {
-	Own     bool   `yaml:"own,omitempty" json:"own,omitempty"`
-	Name    string `yaml:"name,omitempty" json:"name,omitempty"`
-	Project string `yaml:"project,omitempty" json:"project,omitempty"`
-	Version string `yaml:"version,omitempty" json:"version,omitempty"`
-	Lang    string `yaml:"lang,omitempty" json:"lang,omitempty"`
+	Own     bool     `yaml:"own,omitempty" json:"own,omitempty"`
+	Name    string   `yaml:"name,omitempty" json:"name,omitempty"`
+	Project string   `yaml:"project,omitempty" json:"project,omitempty"`
+	Version string   `yaml:"version,omitempty" json:"version,omitempty"`
+	Lang    string   `yaml:"lang,omitempty" json:"lang,omitempty"`
 	License string   `yaml:"license,omitempty" json:"license,omitempty"`
 	Form    string   `yaml:"form,omitempty" json:"form,omitempty"`
 	Roles   []string `yaml:"roles,omitempty" json:"roles,omitempty"`

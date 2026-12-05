@@ -32,7 +32,20 @@ var (
 	metric    = regexp.MustCompile(`([\d.]+) (ns/value|cpu-ns/value|B/value)`)
 	heapLine  = regexp.MustCompile(`^footprint (\S+) heap_bytes (\d+)$`)
 	casesLine = regexp.MustCompile(`CASES\t([^\t]+)\t([^\t]+)\t(\d+/\d+)`)
+	// The line format a native candidate's command prints (README, gearbench): value ns cpu-ns bytes per value,
+	// one line a sample; mem bytes, asked for in the first round; cases passed/total.
+	nativeReading = regexp.MustCompile(`^(value [\d.]+ [\d.]+ [\d.]+|mem \d+|cases \d+/\d+)$`)
+	nativeLine    = regexp.MustCompile(`^native\t([^\t]+)\t([^\t]+)\t(?:value ([\d.]+) ([\d.]+) ([\d.]+)|mem (\d+)|cases (\d+/\d+))$`)
 )
+
+func nativeKey(part, name string) string { return part + "\t" + name }
+
+// nativeRound is what a native candidate's command printed in a round.
+type nativeRound struct {
+	ns, cpu, alloc []float64
+	mem            []float64
+	cases          string
+}
 
 // Go 1.27 testing rewrites spaces in sub-benchmark names to underscores (testing/match.go rewrite).
 func benchName(part string) string { return strings.ReplaceAll(part, " ", "_") }
@@ -51,15 +64,20 @@ type round struct {
 	samples map[string]map[string][]float64
 	heap    map[string]float64
 	load    map[string]map[string][]float64
+	native  map[string]*nativeRound
 }
 
 func parseRound(r io.Reader) (round, error) {
-	rd := round{samples: map[string]map[string][]float64{}, heap: map[string]float64{}, load: map[string]map[string][]float64{}}
+	rd := round{samples: map[string]map[string][]float64{}, heap: map[string]float64{}, load: map[string]map[string][]float64{}, native: map[string]*nativeRound{}}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
 		line := sc.Text()
-		if m := loadLine.FindStringSubmatch(line); m != nil {
+		if m := nativeLine.FindStringSubmatch(line); m != nil {
+			if err := rd.addNative(m); err != nil {
+				return rd, err
+			}
+		} else if m := loadLine.FindStringSubmatch(line); m != nil {
 			unit := allUnits
 			if m[2] != "" {
 				unit = m[2]
@@ -98,6 +116,63 @@ func parseRound(r io.Reader) (round, error) {
 		}
 	}
 	return rd, sc.Err()
+}
+
+func (rd round) addNative(m []string) error {
+	k := nativeKey(m[1], m[2])
+	n := rd.native[k]
+	if n == nil {
+		n = &nativeRound{}
+		rd.native[k] = n
+	}
+	switch {
+	case m[7] != "":
+		n.cases = m[7]
+	case m[6] != "":
+		v, err := strconv.ParseFloat(m[6], 64)
+		if err != nil {
+			return err
+		}
+		n.mem = append(n.mem, v)
+	default:
+		var vs [3]float64
+		for i := range vs {
+			v, err := strconv.ParseFloat(m[3+i], 64)
+			if err != nil {
+				return err
+			}
+			vs[i] = v
+		}
+		n.ns, n.cpu, n.alloc = append(n.ns, vs[0]), append(n.cpu, vs[1]), append(n.alloc, vs[2])
+	}
+	return nil
+}
+
+// summariseNative gives the readings of the native candidates: the median of each round's samples, mem from the
+// first round, cases from the first round (the same in every round).
+func summariseNative(natives []benchlist.Native, rounds []round) (map[[2]string]*Reading, error) {
+	out := map[[2]string]*Reading{}
+	for _, n := range natives {
+		k := nativeKey(n.Part, n.Candidate)
+		rd := &Reading{}
+		for ri, r := range rounds {
+			s := r.native[k]
+			if s == nil || len(s.ns) == 0 {
+				return nil, fmt.Errorf("round %d has no value line from the native command of %s / %s", ri+1, n.Part, n.Candidate)
+			}
+			if ri == 0 {
+				if len(s.mem) == 0 || s.cases == "" {
+					return nil, fmt.Errorf("round 1 lacks the mem or cases line from the native command of %s / %s", n.Part, n.Candidate)
+				}
+				rd.Mem, rd.Cases = []int64{median(s.mem)}, s.cases
+			} else if s.cases != "" && s.cases != rd.Cases {
+				return nil, fmt.Errorf("the native command of %s / %s passes %s in round 1 and %s in round %d", n.Part, n.Candidate, rd.Cases, s.cases, ri+1)
+			}
+			rd.NS, rd.CPU, rd.Alloc = append(rd.NS, median(s.ns)), append(rd.CPU, median(s.cpu)), append(rd.Alloc, median(s.alloc))
+		}
+		out[[2]string{n.Part, n.Candidate}] = rd
+	}
+	return out, nil
 }
 
 func median(vs []float64) int64 {

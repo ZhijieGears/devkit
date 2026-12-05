@@ -1,8 +1,13 @@
 package main
 
 import (
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ZhijieGears/devkit/go/internal/benchlist"
 )
 
 const doc = `lang: go
@@ -159,5 +164,57 @@ func TestLoadReadings(t *testing.T) {
 	}
 	if l, err := summariseLoad([]round{{}, {}}); l != nil || err != nil {
 		t.Errorf("rounds without load readings: %v %v", l, err)
+	}
+}
+
+func TestNativeReadings(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.MkdirAll(filepath.Join("bench", "lang"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\necho compiling >&2\necho 'criterion says hello'\nfor i in 1 2 3; do echo \"value 1$i.5 2$i 3\"; done\n" +
+		"[ \"$GEARBENCH_MEM\" = 1 ] && echo 'mem 4096'\necho \"cases 2/3\"\necho \"count $GEARBENCH_COUNT\"\n"
+	if err := os.WriteFile(filepath.Join("bench", "lang", "native.sh"), []byte(script), 0o700); err != nil { //nolint:gosec // the test's own script
+		t.Fatal(err)
+	}
+	n := benchlist.Native{Part: "two words", Candidate: "qrcode", Dir: "lang", Run: []string{"sh", "native.sh"}}
+	var r1, r2 strings.Builder
+	if err := runNative(&r1, n, 5, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := runNative(&r2, n, 5, false); err != nil {
+		t.Fatal(err)
+	}
+	if want := "native\ttwo words\tqrcode\tvalue 11.5 21 3\n"; !strings.HasPrefix(r1.String(), want) || strings.Contains(r1.String(), "hello") {
+		t.Fatalf("round file lines:\n%s", r1.String())
+	}
+	if strings.Contains(r2.String(), "mem") {
+		t.Errorf("memory measured after the first round:\n%s", r2.String())
+	}
+	rounds := make([]round, 2)
+	for i, s := range []string{r1.String(), r2.String()} {
+		var err error
+		if rounds[i], err = parseRound(strings.NewReader("# header\n" + s + "# other programs used 0.10 cores during the round\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := summariseNative([]benchlist.Native{n}, rounds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := got[[2]string{"two words", "qrcode"}]
+	if r.Cases != "2/3" || r.NS[0] != 12 || r.NS[1] != 12 || r.CPU[0] != 22 || r.Alloc[1] != 3 || len(r.Mem) != 1 || r.Mem[0] != 4096 {
+		t.Errorf("reading = %+v", r)
+	}
+	if _, err := summariseNative([]benchlist.Native{n}, []round{rounds[1], rounds[0]}); err == nil || !strings.Contains(err.Error(), "round 1 lacks the mem") {
+		t.Errorf("a first round without mem: %v", err)
+	}
+	other := benchlist.Native{Part: "two words", Candidate: "other"}
+	if _, err := summariseNative([]benchlist.Native{other}, rounds); err == nil {
+		t.Error("a native candidate missing from the rounds was not reported")
+	}
+	if err := runNative(io.Discard, benchlist.Native{Part: "p", Candidate: "c", Run: []string{"false"}}, 1, true); err == nil {
+		t.Error("a failing command was not reported")
 	}
 }

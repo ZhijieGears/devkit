@@ -231,7 +231,7 @@ func run(all bool, since string, race bool, tag string) ([]string, error) {
 	c.run("comments name their source (commentcheck)", commentSources)
 	c.run("candidates.yaml is well formed and its released parts complete (launchpad checks the function names against its catalog)", candidatesFile)
 	if s.bench && benchlist.Exists(".") {
-		c.run("every candidate bench/list prints is in candidates.yaml under the same part and name", candidateNames)
+		c.run("every candidate bench/list prints and bench/native.yaml lists is in candidates.yaml under the same part and name", candidateNames)
 	}
 	if cmds, _ := filepath.Glob(filepath.Join("cmd", "gear-*")); len(cmds) > 0 {
 		c.run("what packages allocate at init (GODEBUG=inittrace=1; exemptions in init-allocations.txt)", initAllocations)
@@ -425,7 +425,7 @@ func candidateNames() error {
 		fmt.Println(m)
 	}
 	if len(missing) > 0 {
-		return failure(fmt.Sprintf("%d candidates of bench/list are not in candidates.yaml", len(missing)))
+		return failure(fmt.Sprintf("%d candidates of bench/list or bench/native.yaml do not match candidates.yaml", len(missing)))
 	}
 	return nil
 }
