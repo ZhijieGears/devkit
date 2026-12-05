@@ -49,8 +49,8 @@ type UnitLoad struct {
 
 // Part is one part of a catalog function and its record (launchpad docs/platform/gears.md section 2.3): the search
 // for candidates in five classes (or, for an existing part already strong enough, the judgment that it is), the
-// delivery form chosen for a leading candidate in another language, the rewrite decision, the data sources per
-// country or language, and the candidates. Provided says why the part is a table the project provides (section 3.3):
+// delivery form chosen for a leading candidate in another language, the rewrite decision, the data tables of
+// gear.yaml it reads (Tables), the data sources per country or language, and the candidates. Provided says why the part is a table the project provides (section 3.3):
 // there is no implementation to compare, so it records no candidates, search, strong, delivery or rewrite.
 type Part struct {
 	Part        string       `yaml:"part" json:"part"`
@@ -64,6 +64,7 @@ type Part struct {
 	Provided    string       `yaml:"provided,omitempty" json:"provided,omitempty"`
 	Delivery    *Delivery    `yaml:"delivery,omitempty" json:"delivery,omitempty"`
 	Rewrite     *Rewrite     `yaml:"rewrite,omitempty" json:"rewrite,omitempty"`
+	Data        []string     `yaml:"data,omitempty" json:"data,omitempty"`
 	DataSources []DataSource `yaml:"data_sources,omitempty" json:"data_sources,omitempty"`
 	Candidates  []Candidate  `yaml:"candidates,omitempty" json:"candidates,omitempty"`
 }
@@ -373,6 +374,11 @@ func Read(clone string, functions []string) (*File, []string) {
 			}
 		}
 	}
+	tables, err := Tables(clone)
+	if err != nil {
+		errs = append(errs, err.Error())
+	}
+	errs = append(errs, dataProblems(&f, tables, path)...)
 	return &f, errs
 }
 

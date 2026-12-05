@@ -64,6 +64,7 @@ functions:
       strong: <复查时现有的实现已经足够强：判断与数字>   # 写了就不要 search
       delivery: {candidate: rxing, form: wasm, why: <为什么是这种交付形态>}
       rewrite: {condition: flawed, why: <为什么>}        # none、slow、cheap、flawed
+      data: [holidays]         # 这一部分读的 gear.yaml 数据表
       data_sources: [{for: ES, title: BOE, url: https://…}]   # 按国家或语言拆开的数据，每个国家或语言的来源
       candidates:
         - {own: true, lang: go, cases: 12/12, ns: […], cpu: […], alloc: […], mem: […], chosen: true, uses: [<它用的库与版本>]}
@@ -83,6 +84,7 @@ functions:
 | 读数的形态 | 候选自己的条目上的读数是原生形态（在它自己的语言里、用那种语言惯用的工具测）；交付形态的读数各占一行：`{name: <同一个候选>, form: wasm \| cgo \| service, …读数}`，只写读数、`cases`、`same`、`chosen`、`why`、`note`，项目、版本、许可、适配与用途在候选自己的条目上。gearbench 与 `bench/list` 叫它 `<名字>@<形态>`（自己写的是 `自己写@wasm`） |
 | `delivery` | 第一步领先的别的语言的候选（或用 Rust 重写的 `自己写`）选了哪种交付形态与为什么；测过交付形态的部分必须有，选的形态要有读数。选中的候选不是 Gear 的语言时，`chosen` 写在它交付形态的那一行 |
 | `rewrite` | 要不要自己重写：`none` 不重写，或按 2.3 节第三步的哪一条：`slow`（最好的候选性能也明显不够）、`cheap`（重写的代价很低）、`flawed`（所有候选都有缺陷，而我们的没有）；`why` 必写。选中 `自己写` 而另有候选时不能是 `none` |
+| `data` | 这一部分读的 gear.yaml 数据表：`data` 的包按名字归成表（`<表>-country-<国家>`、`<表>-lang-<语言>` 与 `<表>-common` 是同一张表，别的包名自成一张），`provided` 的每一项是一张表。每张表至少有一个部分写它，写的表都要在 gear.yaml 里；launchpad 的总览由此算出每个部分覆盖的国家与语言 |
 | `data_sources` | 按国家或语言拆开的数据：每个国家（ISO 3166-1 两位）或语言（BCP 47）一条或几条来源 |
 | 读数 | `cases`、`ns`、`cpu`、`alloc`、`mem`、`gpu`、`vram`、`same` 与顶层的 `load` 由 gearbench 写（下面的 gearbench）：耗时至少两轮、轮数相同，`mem` 一轮；有读数就要有 `cases` |
 | `chosen`、`why` | 已发布的部分正好一个 `chosen`，它要有读数；其余每一行都写 `why`：没选的理由，没测的写明显落后的理由。还在比的部分里没测的候选只要 `name`、`project` 与 `lang`；已发布的部分每个候选都要 `version` 与 `license` |
