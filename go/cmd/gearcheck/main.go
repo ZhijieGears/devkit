@@ -220,6 +220,9 @@ func run(all bool, since string, race bool, tag string) ([]string, error) {
 		c.run("known vulnerabilities the code reaches (govulncheck)", func() error { return vulnerabilities(mods) })
 		c.run("licenses of what ships (go-licenses; hand-checked modules in licenses.txt)", func() error { return licenses(mods) })
 	}
+	if hasContract {
+		c.run("JSON property and parameter names in the contract are snake_case", contractNameStep)
+	}
 	c.run("lint and format (golangci.yml)", func() error { return lint(mods) })
 	c.run("comments name their source (commentcheck)", commentSources)
 	c.run("candidates.yaml is well formed (launchpad checks the function names against its catalog)", candidatesFile)
