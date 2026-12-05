@@ -29,6 +29,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 - 默认只跑这个分支离开 `origin/main` 以来的改动（含没提交的）牵涉到的步骤；`-since <提交>` 从那个提交算（CI 推 `main` 时用推送前的提交）；`-all` 全部跑（打标签时）。算不出改动时全部跑（第一次推送、强制推送后推送前的提交不在了）。
 - “整洁”与“生成的代码最新”比的是工具运行前后的文件，没提交的改动不算错。
 - 本机装了同一版本的 `golangci-lint` 就用它，否则 `go run`。
+- 同一台机器上几个 gearcheck 一起跑时，golangci-lint 排队（`run.allow-serial-runners`），不报 “parallel golangci-lint is running”。
 - 有 `gearbench` 在量时先等它量完（共享它的锁）。
 
 ### 初始化时的分配
