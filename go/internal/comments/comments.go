@@ -26,6 +26,7 @@ var sources = []*regexp.Regexp{
 	regexp.MustCompile(`\b(Orden|Real Decreto|Ley|Reglamento|Decreto|Regulation \(EU\)|Directive \(EU\))\b|\b([Aa]nnex|[Tt]able|[Ss]ection|§)\s*[0-9IVXL(]`),
 	regexp.MustCompile(`《[^》]+》|第\s*\d+\s*[号条节款表]|公安部|国务院|国家\p{Han}{2,8}局`),
 	regexp.MustCompile(`\b[A-Za-z][\w.+/-]*[ @]v?\d+\.\d+(\.\d+)?\b`),
+	regexp.MustCompile(`\b(Java( SE)?|Python|Rust|Kotlin|Swift|Ruby|PHP|Perl|Lua|Scala|Dart|Erlang|Elixir|Haskell|OCaml|Zig|Julia|Fortran|COBOL|TypeScript|JavaScript|ECMAScript|Node\.js|C\+\+|C#) \d+\b`),
 	regexp.MustCompile(`\d(\.\d+)?\s?(%|(ns|µs|us|ms|s|B|KiB|MiB|GiB|KB|MB|GB)\b)|×\s?\d|\d\s?×`),
 	regexp.MustCompile(`\b[Ww]ikipedia\b`),
 	regexp.MustCompile(`\((19|20)\d\d[),-]|\b(19|20)\d\d-\d\d-\d\d\b`),
@@ -105,8 +106,12 @@ func goComments(p string) ([]comment, error) {
 	if ast.IsGenerated(f) {
 		return nil, nil
 	}
+	preamble := cgoPreamble(f)
 	var out []comment
 	for _, g := range f.Comments {
+		if g == preamble {
+			continue
+		}
 		var parts []string
 		for _, c := range g.List {
 			t := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(c.Text, "//"), "/*"), "*/"))
@@ -119,6 +124,29 @@ func goComments(p string) ([]comment, error) {
 		}
 	}
 	return out, nil
+}
+
+// The comment right before import "C" is the cgo preamble: C code, not a comment (https://pkg.go.dev/cmd/cgo).
+func cgoPreamble(f *ast.File) *ast.CommentGroup {
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.IMPORT {
+			continue
+		}
+		for _, s := range g.Specs {
+			is, ok := s.(*ast.ImportSpec)
+			if !ok || is.Path.Value != `"C"` {
+				continue
+			}
+			if is.Doc != nil {
+				return is.Doc
+			}
+			if !g.Lparen.IsValid() {
+				return g.Doc
+			}
+		}
+	}
+	return nil
 }
 
 func scan(p string, hash bool) ([]comment, error) {
