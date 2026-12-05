@@ -117,9 +117,14 @@ func summarise(cands []Candidate, rounds []round, cases map[[2]string]string) (m
 	for _, c := range cands {
 		k := [2]string{c.Part, c.Name}
 		rd := &Reading{Cases: cases[k]}
+		base, ok1 := rounds[0].heap["baseline"]
+		h, ok2 := rounds[0].heap[c.Footprint]
+		if !ok1 || !ok2 {
+			return nil, fmt.Errorf("round 1 lacks the footprint of baseline or %s", c.Footprint)
+		}
+		rd.Mem = []int64{int64(max(0, h-base))}
 		o, hasOwn := own[c.Part]
-		same := hasOwn && c.Index != o && partlyPassed(rd.Cases)
-		if same {
+		if hasOwn && c.Index != o && partlyPassed(rd.Cases) && rounds[0].samples[sampleKey(c.Part, c.Index, c.Index)] != nil {
 			rd.Same = &candidates.Same{}
 		}
 		for ri, r := range rounds {
@@ -127,25 +132,19 @@ func summarise(cands []Candidate, rounds []round, cases map[[2]string]string) (m
 			if err != nil {
 				return nil, err
 			}
-			base, ok1 := r.heap["baseline"]
-			h, ok2 := r.heap[c.Footprint]
-			if !ok1 || !ok2 {
-				return nil, fmt.Errorf("round %d lacks the footprint of baseline or %s", ri+1, c.Footprint)
-			}
 			rd.NS = append(rd.NS, s[0])
 			rd.CPU = append(rd.CPU, s[1])
 			rd.Alloc = append(rd.Alloc, s[2])
-			rd.Mem = append(rd.Mem, int64(max(0, h-base)))
-			if !same {
+			if rd.Same == nil {
 				continue
 			}
 			it, err := values(r, c.Part, c.Index, c.Index, ri)
 			if err != nil {
-				return nil, fmt.Errorf("%w: %s passes only %s, so bench/compare must also run it and the own implementation on the cases it passes (devkit bench.Part)", err, c.Name, rd.Cases)
+				return nil, err
 			}
 			mine, err := values(r, c.Part, o, c.Index, ri)
 			if err != nil {
-				return nil, fmt.Errorf("%w: %s passes only %s, so bench/compare must also run it and the own implementation on the cases it passes (devkit bench.Part)", err, c.Name, rd.Cases)
+				return nil, fmt.Errorf("%w: bench.Part runs %s and the own implementation on the cases %s passes together", err, c.Name, c.Name)
 			}
 			rd.Same.NS, rd.Same.CPU, rd.Same.Alloc = append(rd.Same.NS, it[0]), append(rd.Same.CPU, it[1]), append(rd.Same.Alloc, it[2])
 			rd.Same.Own.NS, rd.Same.Own.CPU, rd.Same.Own.Alloc = append(rd.Same.Own.NS, mine[0]), append(rd.Same.Own.CPU, mine[1]), append(rd.Same.Own.Alloc, mine[2])

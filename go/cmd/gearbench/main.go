@@ -293,7 +293,11 @@ func measure(cands []Candidate, parts []string, load bool, rounds, count int, na
 				return "", fmt.Errorf("round %d: %w", r, err)
 			}
 		}
-		for _, p := range programs {
+		footprints := programs
+		if r > 1 {
+			footprints = nil
+		}
+		for _, p := range footprints {
 			fp := exec.Command(filepath.Join(bin, p)) //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
 			fp.Dir = "bench"
 			fp.Stderr = os.Stderr

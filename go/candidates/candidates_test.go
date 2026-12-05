@@ -13,7 +13,7 @@ functions:
   - part: 读取
     status: 已发布
     candidates:
-    - {own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100, 120], chosen: true}
+    - {own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], chosen: true}
     - {name: pubid, project: https://example.com/pubid, version: 2.0.62, lang: ruby, license: BSD-2-Clause, why: 要另起进程}
 `
 
@@ -31,10 +31,15 @@ func TestWithoutTheCatalog(t *testing.T) {
 	if errs := read(t, good, nil); len(errs) != 0 {
 		t.Errorf("a valid file: %v", errs)
 	}
+	if errs := read(t, strings.Replace(good, "mem: [100]", "mem: [100, 120]", 1), nil); len(errs) != 0 {
+		t.Errorf("mem from every round: %v", errs)
+	}
 	for name, tc := range map[string]struct{ from, to, want string }{
 		"unquoted comma in a flow mapping": {"why: 要另起进程}", "why: 要另起进程, 慢}", "not found"},
 		"no why":                           {", why: 要另起进程", "", "not chosen without a why"},
 		"one round":                        {"ns: [9, 10]", "ns: [9]", "at least two rounds"},
+		"no mem":                           {", mem: [100]", "", "needs mem"},
+		"mem from more rounds than ns":     {"mem: [100]", "mem: [100, 100, 100]", "needs mem"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			errs := read(t, strings.Replace(good, tc.from, tc.to, 1), nil)
@@ -54,11 +59,11 @@ func TestWhyOnlyOnceReleased(t *testing.T) {
 
 func TestCasesBeforeReadings(t *testing.T) {
 	inProgress := strings.Replace(good, "status: 已发布", "status: 进行中", 1)
-	unmeasured := strings.Replace(inProgress, ", ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100, 120], chosen: true", "", 1)
+	unmeasured := strings.Replace(inProgress, ", ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], chosen: true", "", 1)
 	if errs := read(t, unmeasured, nil); len(errs) != 0 {
 		t.Errorf("cases known before measuring: %v", errs)
 	}
-	released := strings.Replace(good, ", ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100, 120]", "", 1)
+	released := strings.Replace(good, ", ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100]", "", 1)
 	if errs := strings.Join(read(t, released, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
 		t.Errorf("a released part's chosen candidate without readings: %q", errs)
 	}
@@ -77,7 +82,7 @@ func TestWithTheCatalog(t *testing.T) {
 
 func TestSameCaseReadings(t *testing.T) {
 	inProgress := strings.Replace(good, "status: 已发布", "status: 进行中", 1)
-	withLib := strings.Replace(inProgress, "{name: pubid,", "{name: lib, project: https://x, version: v1, lang: go, license: MIT, cases: 2/3, ns: [5, 6], cpu: [5, 6], alloc: [1, 1], mem: [9, 9], SAME}\n    - {name: pubid,", 1)
+	withLib := strings.Replace(inProgress, "{name: pubid,", "{name: lib, project: https://x, version: v1, lang: go, license: MIT, cases: 2/3, ns: [5, 6], cpu: [5, 6], alloc: [1, 1], mem: [9], SAME}\n    - {name: pubid,", 1)
 	ok := strings.Replace(withLib, "SAME", "same: {ns: [4, 4], cpu: [4, 4], alloc: [1, 1], own: {ns: [3, 3], cpu: [3, 3], alloc: [0, 0]}}", 1)
 	if errs := read(t, ok, nil); len(errs) != 0 {
 		t.Errorf("valid same-case readings: %v", errs)

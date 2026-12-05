@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestRunsAddTheSameCaseComparisons(t *testing.T) {
+func TestRunsAddTheSameCaseComparisonsOfTheCandidatesNamedForIt(t *testing.T) {
 	var ran []string
 	calls := func(name string) []func() {
 		var out []func()
@@ -22,13 +22,14 @@ func TestRunsAddTheSameCaseComparisons(t *testing.T) {
 	pass := func(p ...bool) []bool { return p }
 	cands := []Candidate{
 		{Calls: calls("all"), Pass: pass(true, true, true)},
-		{Calls: calls("half"), Pass: pass(true, false, true)},
-		{Calls: calls("none"), Pass: pass(false, false, false)},
-		{Calls: calls("own"), Pass: pass(true, true, true)},
+		{Calls: calls("half"), Pass: pass(true, false, true), Same: true},
+		{Calls: calls("none"), Pass: pass(false, false, false), Same: true},
+		{Calls: calls("out"), Pass: pass(true, false, true)},
+		{Calls: calls("own"), Pass: pass(true, true, true), Same: true},
 	}
 	got := map[string][]string{}
 	var names []string
-	for _, r := range runs(3, cands) {
+	for _, r := range runs(4, cands) {
 		ran = nil
 		for _, c := range r.calls {
 			c()
@@ -36,13 +37,13 @@ func TestRunsAddTheSameCaseComparisons(t *testing.T) {
 		names = append(names, r.name)
 		got[r.name] = ran
 	}
-	if !slices.Equal(names, []string{"c0", "c1", "c2", "c3", "c3on1", "c1on1"}) {
+	if !slices.Equal(names, []string{"c0", "c1", "c2", "c3", "c4", "c4on1", "c1on1"}) {
 		t.Errorf("runs %v", names)
 	}
-	if !slices.Equal(got["c3on1"], []string{"own0", "own2"}) || !slices.Equal(got["c1on1"], []string{"half0", "half2"}) {
+	if !slices.Equal(got["c4on1"], []string{"own0", "own2"}) || !slices.Equal(got["c1on1"], []string{"half0", "half2"}) {
 		t.Errorf("same-case runs %v", got)
 	}
-	if names := runs(-1, cands); len(names) != 4 {
+	if names := runs(-1, cands); len(names) != 5 {
 		t.Errorf("without the own implementation: %v", names)
 	}
 }

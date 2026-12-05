@@ -162,7 +162,7 @@ func (c Candidate) measurementProblem(released bool) string {
 	r := c.Rounds
 	if len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0 {
 		if c.Chosen && released {
-			return "chosen without readings from at least two rounds"
+			return "chosen without readings"
 		}
 		return ""
 	}
@@ -171,12 +171,15 @@ func (c Candidate) measurementProblem(released bool) string {
 	}
 	n := len(r.NS)
 	if n < 2 {
-		return "needs ns, cpu, alloc and mem from at least two rounds"
+		return "needs ns, cpu and alloc from at least two rounds"
 	}
-	for _, m := range [][]int64{r.CPU, r.Alloc, r.Mem} {
+	for _, m := range [][]int64{r.CPU, r.Alloc} {
 		if len(m) != n {
-			return "needs ns, cpu, alloc and mem from the same rounds"
+			return "needs ns, cpu and alloc from the same rounds"
 		}
+	}
+	if len(r.Mem) == 0 || len(r.Mem) > n {
+		return "needs mem from one of its rounds (or more)"
 	}
 	if (len(r.GPU) > 0 || len(r.VRAM) > 0) && (len(r.GPU) != n || len(r.VRAM) != n) {
 		return "gpu and vram go together, from the same rounds as ns"

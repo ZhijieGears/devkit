@@ -22,6 +22,7 @@ func safe(call func()) {
 type Candidate struct {
 	Calls []func()
 	Pass  []bool
+	Same  bool
 }
 
 func Part(b *testing.B, own int, cands []Candidate) {
@@ -44,7 +45,7 @@ func runs(own int, cands []Candidate) []run {
 		return out
 	}
 	for k, c := range cands {
-		if k == own {
+		if k == own || !c.Same {
 			continue
 		}
 		var passed []int
