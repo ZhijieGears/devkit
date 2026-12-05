@@ -209,7 +209,7 @@ func run(all bool, since string, race bool, tag string) ([]string, error) {
 		return nil, err
 	}
 	s := plan(files, hasContract)
-	fmt.Printf("contract steps: %v; dependency steps: %v\n", s.contract, s.deps)
+	fmt.Printf("contract steps: %v; dependency steps: %v; bench steps: %v\n", s.contract, s.deps, s.bench)
 
 	var c checks
 	if tag != "" {
@@ -230,13 +230,17 @@ func run(all bool, since string, race bool, tag string) ([]string, error) {
 	c.run("lint and format (golangci.yml)", func() error { return lint(mods) })
 	c.run("comments name their source (commentcheck)", commentSources)
 	c.run("candidates.yaml is well formed (launchpad checks the function names against its catalog)", candidatesFile)
-	if benchlist.Exists(".") {
+	if s.bench && benchlist.Exists(".") {
 		c.run("every candidate bench/list prints is in candidates.yaml under the same part and name", candidateNames)
 	}
 	if cmds, _ := filepath.Glob(filepath.Join("cmd", "gear-*")); len(cmds) > 0 {
 		c.run("what packages allocate at init (GODEBUG=inittrace=1; exemptions in init-allocations.txt)", initAllocations)
 	}
-	c.run("tests", func() error { return tests(mods, race) })
+	tested := mods
+	if !s.bench {
+		tested = slices.DeleteFunc(slices.Clone(mods), isBench)
+	}
+	c.run("tests", func() error { return tests(tested, race) })
 	return c.failed, nil
 }
 
@@ -335,7 +339,7 @@ func licenses(mods []string) error {
 	}
 	var errs []error
 	for _, m := range mods {
-		if m == "bench" || strings.HasPrefix(m, "bench/") {
+		if isBench(m) {
 			continue
 		}
 		skip, err := ignored(entries, allowedLicenses, func(module string) string {

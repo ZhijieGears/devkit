@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,13 +15,17 @@ func TestPlan(t *testing.T) {
 		hasContract bool
 		want        scope
 	}{
-		{"everything changed", nil, true, scope{contract: true, deps: true}},
-		{"everything, no contract", nil, false, scope{deps: true}},
+		{"everything changed", nil, true, scope{contract: true, deps: true, bench: true}},
+		{"everything, no contract", nil, false, scope{deps: true, bench: true}},
 		{"code only", []string{"ops/a.go", "README.md"}, true, scope{}},
 		{"nothing", []string{}, true, scope{}},
 		{"contract", []string{"contract/openapi.yaml"}, true, scope{contract: true}},
 		{"generated code", []string{"gen/oas_x_gen.go"}, true, scope{contract: true}},
-		{"a module's dependencies", []string{"bench/go.sum"}, true, scope{contract: true, deps: true}},
+		{"the bench module's dependencies", []string{"bench/go.sum"}, true, scope{contract: true, deps: true, bench: true}},
+		{"a candidate's program", []string{"bench/compare/parts.go"}, false, scope{bench: true}},
+		{"the candidates' record", []string{"candidates.yaml"}, true, scope{bench: true}},
+		{"a file merely named like the record", []string{"docs/candidates.yaml"}, true, scope{}},
+		{"a module's dependencies", []string{"cmd/x/go.mod"}, true, scope{contract: true, deps: true}},
 		{"dependencies, no contract", []string{"go/go.mod"}, false, scope{deps: true}},
 		{"a file merely named like one", []string{"ops/go.mod.go"}, true, scope{}},
 	} {
@@ -54,5 +60,70 @@ func TestLicenses(t *testing.T) {
 func TestEmbeddedLicensesParse(t *testing.T) {
 	if _, err := parseLicenses(strings.NewReader(string(licensesTxt))); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStepsOfAPushToMain(t *testing.T) {
+	t.Chdir(t.TempDir())
+	git := func(args ...string) string {
+		t.Helper()
+		s, err := out(".", "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	write := func(name string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	for _, f := range []string{"go.mod", "ops/a.go", "bench/go.mod", "bench/compare/c.go", "candidates.yaml"} {
+		write(f)
+	}
+	git("add", ".")
+	git("commit", "-qm", "first")
+	before := git("rev-parse", "HEAD")
+	steps := func(change ...string) scope {
+		t.Helper()
+		for _, f := range change {
+			write(f + ".new")
+		}
+		git("add", ".")
+		git("commit", "-qm", "change")
+		files, err := changedFiles(false, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before = git("rev-parse", "HEAD")
+		return plan(files, false)
+	}
+	if s := steps("ops/b.go"); s != (scope{}) {
+		t.Errorf("the Gear's code: %+v", s)
+	}
+	if s := steps("bench/compare/d.go"); s != (scope{bench: true}) {
+		t.Errorf("a candidate's code: %+v", s)
+	}
+	if err := os.WriteFile("candidates.yaml", []byte("lang: go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s := steps(); s != (scope{bench: true}) {
+		t.Errorf("candidates.yaml: %+v", s)
+	}
+	if err := os.WriteFile("go.sum", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s := steps(); s != (scope{deps: true}) {
+		t.Errorf("go.sum: %+v", s)
+	}
+	for _, rev := range []string{"0000000000000000000000000000000000000000", "1234567890abcdef1234567890abcdef12345678"} {
+		if files, err := changedFiles(false, rev); err != nil || files != nil {
+			t.Errorf("a first push or a force-push (%s): %v %v", rev, files, err)
+		}
 	}
 }

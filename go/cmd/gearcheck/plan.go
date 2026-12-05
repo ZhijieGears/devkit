@@ -10,15 +10,18 @@ import (
 )
 
 type scope struct {
-	contract, deps bool
+	contract, deps, bench bool
 }
 
 func plan(files []string, hasContract bool) scope {
 	if files == nil {
-		return scope{contract: hasContract, deps: true}
+		return scope{contract: hasContract, deps: true, bench: true}
 	}
 	var s scope
 	for _, f := range files {
+		if f == "candidates.yaml" || strings.HasPrefix(f, "bench/") {
+			s.bench = true
+		}
 		switch base := path.Base(f); {
 		case base == "go.mod" || base == "go.sum":
 			s.deps = true
@@ -29,6 +32,8 @@ func plan(files []string, hasContract bool) scope {
 	s.contract = hasContract && (s.contract || s.deps)
 	return s
 }
+
+func isBench(module string) bool { return module == "bench" || strings.HasPrefix(module, "bench/") }
 
 type checked struct {
 	module, version, license string
