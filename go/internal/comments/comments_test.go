@@ -71,7 +71,9 @@ func TestNamed(t *testing.T) {
 		"ISO 6346 letter values", "GB/T 2260 codes", "IATA: modulo 7", "ICAO 9303-3 check digit", "RFC 9457 problem",
 		"Orden EHA/451/2008", "Real Decreto 1065/2007", "annex XVIII", "annex B.4", "Annex A", "Appendix C", "table 3", "section 5",
 		"《出入境证件简明手册》", "公安部的规则", "国家移民管理局的通知",
+		"财税〔2016〕36号", "国家税务总局公告2023年第1号", "苏政发〔2011〕3号", "财税[2016]36号", "财税［2016］36 号",
 		"python-stdnum 2.2", "as java.math.BigDecimal.round of Java 25 does", "C++ 20 rules", "Go 1.27: init runs first", "ogen v1.27.0", "mavolin/standards v1.0.2",
+		"zint 2.15.0", "shopspring/decimal@v1.4.0", "golang.org/x/text v0.21.0", "Unicode 15.1", "holidays==0.110", "typescript@6.0",
 		"measured 0.25 µs", "about 18 ns", "20% slower", "64 KiB", "2.7× slower",
 		"es.wikipedia", "handbook (2019)", "notice of 2023-10-13",
 	} {
@@ -82,6 +84,7 @@ func TestNamed(t *testing.T) {
 	for _, s := range []string{
 		"Foo returns a value.", "Checks the value and returns the result.", "Keeps a value in storage so the view looks the same.",
 		"the second letter is never a vowel", "loop over the parts", "Go 4 times", "returns 25 values", "the appendix holds data",
+		"stays 1.10", "the rate stays 1.10 after rounding", "rounds 2.50 up", "e.g. 1.5 becomes 2", "数组[2016]", "第[2016]行的值", "−0.80 to 2.00 by 0.01",
 	} {
 		if named(s) {
 			t.Errorf("%q: taken as a source", s)
