@@ -235,6 +235,7 @@ func run(all bool, since string, race bool, tag string, wait time.Duration) ([]s
 	}
 	if hasContract {
 		c.run("JSON property and parameter names in the contract are snake_case", contractNameStep)
+		c.run("New, Open, Handler and Manifest have the template's shapes", goAPIStep)
 	}
 	c.run("lint and format (golangci.yml)", func() error { return lint(mods) })
 	c.run("comments name their source (commentcheck)", commentSources)
