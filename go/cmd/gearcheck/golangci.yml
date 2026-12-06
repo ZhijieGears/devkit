@@ -13,8 +13,8 @@ linters:
       require-specific: true
   exclusions:
     rules:
-      # Tests and measuring programs only read the repository's files and talk to local test servers.
-      - path: (_test\.go$|^bench/)
+      # Tests, case generators and measuring programs only read the repository's files and talk to local test servers.
+      - path: (_test\.go$|^bench/|^tests/make/)
         linters: [gosec]
 formatters:
   enable: [gofumpt, goimports]

@@ -76,6 +76,8 @@ func TestNamed(t *testing.T) {
 		"zint 2.15.0", "shopspring/decimal@v1.4.0", "golang.org/x/text v0.21.0", "Unicode 15.1", "holidays==0.110", "typescript@6.0",
 		"measured 0.25 µs", "about 18 ns", "20% slower", "64 KiB", "2.7× slower",
 		"es.wikipedia", "handbook (2019)", "notice of 2023-10-13",
+		"equivalent mutant: CONDITIONALS_BOUNDARY: at 18 digits both paths write the same text",
+		"equivalent mutant: CONDITIONALS_BOUNDARY, INVERT_NEGATIVES: the general path gives the same result",
 	} {
 		if !named(s) {
 			t.Errorf("%q: no source found", s)
@@ -85,6 +87,7 @@ func TestNamed(t *testing.T) {
 		"Foo returns a value.", "Checks the value and returns the result.", "Keeps a value in storage so the view looks the same.",
 		"the second letter is never a vowel", "loop over the parts", "Go 4 times", "returns 25 values", "the appendix holds data",
 		"stays 1.10", "the rate stays 1.10 after rounding", "rounds 2.50 up", "e.g. 1.5 becomes 2", "数组[2016]", "第[2016]行的值", "−0.80 to 2.00 by 0.01",
+		"equivalent mutant: the same", "equivalent mutant: CONDITIONALS_BOUNDARY:", "equivalent mutant: boundary: same",
 	} {
 		if named(s) {
 			t.Errorf("%q: taken as a source", s)

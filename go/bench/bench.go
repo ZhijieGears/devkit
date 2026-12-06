@@ -19,8 +19,6 @@ func safe(call func()) {
 	call()
 }
 
-// Candidate is one timed candidate of a part: Index is its index in the part as bench/list prints it, so leaving
-// untimed candidates out does not move the others' names.
 type Candidate struct {
 	Index int
 	Calls []func()

@@ -34,9 +34,17 @@ var sources = []*regexp.Regexp{
 	regexp.MustCompile(`\((19|20)\d\d[),-]|\b(19|20)\d\d-\d\d-\d\d\b`),
 }
 
+// Equivalent is a comment that says why surviving mutants equal the original code (launchpad docs/quality/coding.md
+// section 10): it names gremlins' operators and gives the reason, and gearcheck -mutate stops reporting those mutants
+// on its line and the line below.
+var Equivalent = regexp.MustCompile(`^equivalent mutant: ([A-Z_]+(?:, [A-Z_]+)*): \S`)
+
 var directives = regexp.MustCompile(`^(go:|nolint|lint:|eslint-|@ts-|prettier-ignore|istanbul |c8 |<reference|noqa|type:|pragma|pylint:|mypy:|fmt: |ruff:|SAFETY:|# Safety|!|-\*-)`)
 
 func named(text string) bool {
+	if Equivalent.MatchString(text) {
+		return true
+	}
 	for _, r := range sources {
 		if r.MatchString(text) {
 			return true

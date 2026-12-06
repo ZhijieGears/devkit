@@ -20,7 +20,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 | 契约里 JSON 的属性名与参数名都是 snake_case（`header` 参数是 HTTP 头的名字，不查；`example`、`default`、`enum` 与 `x-` 下面是数据，不查），每个不合的报出行号与路径（JSON Pointer） | 有 `contract/openapi.yaml` |
 | Gear 根包导出的 `Manifest`、`New`、`Open`、`Handler` 的形状与 launchpad 的 `templates/gear/go/gear.go` 一样（launchpad `docs/platform/gears.md` 第 7 节：每个 Gear 只有一种形状，没有数据的也收数据目录、不用它）：`var Manifest []byte`；`New(string, gearkit.Config) (*Gear, *gearkit.Units, error)`；`Open(string, gearkit.Config) (http.Handler, error)`；`Handler(*Gear) (http.Handler, error)`。只看类型（带导入路径，gearkit 用什么名字导入都行），不看参数名；不合的报出现在的与要的形状 | 有 `contract/openapi.yaml` |
 | 模块整洁；govulncheck（只报代码真的调到的已知漏洞）；交出去的模块（`bench/` 以外）的依赖只许宽松的许可证（go-licenses；它认不出的依赖人工核对后按模块与版本登记在 [`licenses.txt`](go/cmd/gearcheck/licenses.txt)，换了版本要重新核对） | 改了 `go.mod` 或 `go.sum` |
-| 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式与已定的部分写全了没有（下面的“candidates.yaml”；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；`bench/` 以外每个 Go 模块的测试 | 每次 |
+| 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试、`tests/make` 的用例生成器与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式与已定的部分写全了没有（下面的“candidates.yaml”；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；`bench/` 以外每个 Go 模块的测试 | 每次 |
 | 有 `bench/list` 或 `bench/native.yaml` 时，它们列的每个候选都要在 `candidates.yaml` 的同名部分里有同名的条目（`自己写` 对 `own: true`，`<名字>@<形态>` 对交付形态的那一行），同一个条目不能两处都列，全部不合的一起报出；`bench/` 下模块的测试（候选的正确性测试） | 改了 `bench/` 或 `candidates.yaml` |
 | 初始化时分配的内存（launchpad `docs/platform/performance.md` 第 2 节，下面的“初始化时的分配”） | 有 `cmd/gear-<名字>/`，契约里已有操作 |
 | 竞态检测 | `-race`：只给有并发代码的仓库 |
@@ -43,7 +43,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> -mutate [-since <
 
 - **变异哪些**：Gear 自己的 `ops/` 下的 Go 文件（不含测试），只取 `-since` 那个提交以来改过的（含没提交的）；不给 `-since` 时从这个分支离开 `origin/main` 算，`-all` 是全部。跑完印出 `checked at <提交>`，下次把它交给 `-since`。没有要变异的文件时只印这一行。
 - **怎样跑**：[gremlins](https://github.com/go-gremlins/gremlins) v0.7.0（`go run`，版本钉在 gearcheck 里）：`--coverpkg ./ops/...` 让根包的用例测试算进 `ops/` 的覆盖，`--integration` 每个变异体跑整个模块的测试，加开 `INVERT_LOGICAL`（`&&` ↔ `||`），别的文件用 `--exclude-files` 排除；`--workers 2`：gremlins 默认按核数开 worker、不看 `GOFLAGS` 的 `-p`，每个 worker 每个变异体跑整套测试，带数据的 Gear 一个测试进程约 1.2 GB。
-- **报什么**：存活的变异体（`lived:`）与没有测试走到的（`not covered:`），每个一行：文件、行、列、算子；有就退出码 1。每个要么补一个杀死它的用例，要么在代码旁写明为什么与原代码等价。超时的不算存活。
+- **报什么**：存活的变异体（`lived:`）与没有测试走到的（`not covered:`），每个一行：文件、行、列、算子；有就退出码 1。每个要么补一个杀死它的用例，要么在它那一行或上一行写 `// equivalent mutant: <算子>[, <算子>…]: <为什么与原代码等价>`：这样说明了的不再报存活，印成 `equivalent:`，commentcheck 也认这种注释（launchpad `docs/quality/coding.md` 第 10 节）。超时的不算存活。
 - 与 `gearbench` 共用一把锁，量的时候等着。
 - **为什么是 gremlins**：kb知识库 11.08.09 把它定为 Go 的默认；v0.7.0（2026-12-01）有人维护，go-mutesting 的原项目已停、分支没有发布版本；它有这一步要的全部选项与 JSON 输出。一次运行的成本是每个变异体一次 `go test`，用哪个工具造变异体都一样，所以自己写一个变异器只多出要维护的代码、不更省。taxcalc 的 `ops/`（1205 行，Go 1.27.4，2 个 worker）实测：不加 `INVERT_LOGICAL` 时 280 个变异体 177 s，内存最多 229 MB；加上它、只变异其中一个文件（30 个变异体）17 s。
 

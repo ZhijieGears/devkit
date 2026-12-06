@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ZhijieGears/devkit/go/internal/comments"
 	"github.com/ZhijieGears/devkit/go/internal/machinelock"
 )
 
@@ -76,6 +77,50 @@ func survivors(r io.Reader) (lived, uncovered []string, err error) {
 	return lived, uncovered, nil
 }
 
+var equivalentComment = regexp.MustCompile(`//\s*(equivalent mutant: .*)$`)
+
+func equivalents(lived []string, read func(string) ([]byte, error)) (open, explained []string, err error) {
+	files := map[string][]string{}
+	for _, l := range lived {
+		var file, op string
+		var line, col int
+		at, op, _ := strings.Cut(l, " ")
+		parts := strings.Split(at, ":")
+		if len(parts) != 3 {
+			return nil, nil, fmt.Errorf("survivor %q is not file:line:col operator", l)
+		}
+		file = parts[0]
+		if _, err := fmt.Sscanf(parts[1]+" "+parts[2], "%d %d", &line, &col); err != nil {
+			return nil, nil, fmt.Errorf("survivor %q: %w", l, err)
+		}
+		if files[file] == nil {
+			b, err := read(file)
+			if err != nil {
+				return nil, nil, err
+			}
+			files[file] = strings.Split(string(b), "\n")
+		}
+		if names(files[file], line, op) || names(files[file], line-1, op) && strings.HasPrefix(strings.TrimSpace(files[file][line-2]), "//") {
+			explained = append(explained, l)
+		} else {
+			open = append(open, l)
+		}
+	}
+	return open, explained, nil
+}
+
+func names(lines []string, line int, op string) bool {
+	if line < 1 || line > len(lines) {
+		return false
+	}
+	m := equivalentComment.FindStringSubmatch(lines[line-1])
+	if m == nil {
+		return false
+	}
+	e := comments.Equivalent.FindStringSubmatch(m[1])
+	return e != nil && slices.Contains(strings.Split(e[1], ", "), op)
+}
+
 // mutate is gearcheck -mutate: the mutation check of the own ops/ files changed since the last check (-since, by
 // default since the branch left origin/main; -all for every one), run by hand before a release, not in CI
 // (launchpad docs/platform/gears.md section 2.4).
@@ -126,6 +171,13 @@ func mutate(all bool, since string, wait time.Duration) error {
 	if err != nil {
 		return err
 	}
+	lived, explained, err := equivalents(lived, os.ReadFile)
+	if err != nil {
+		return err
+	}
+	for _, l := range explained {
+		fmt.Println("equivalent:", l)
+	}
 	for _, l := range lived {
 		fmt.Println("lived:", l)
 	}
@@ -134,7 +186,7 @@ func mutate(all bool, since string, wait time.Duration) error {
 	}
 	fmt.Printf("checked at %s: next time gearcheck -mutate -since %s\n", head, head)
 	if n := len(lived) + len(uncovered); n > 0 {
-		return failure(fmt.Sprintf("%d mutants survive: add a case that kills each, or say in the code why it equals the original", n))
+		return failure(fmt.Sprintf("%d mutants survive: add a case that kills each, or say why it equals the original in a comment '// equivalent mutant: <OPERATOR>: <why>' on its line or the line above", n))
 	}
 	return nil
 }

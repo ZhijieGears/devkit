@@ -51,3 +51,31 @@ func TestSurvivors(t *testing.T) {
 		t.Errorf("not covered %v", uncovered)
 	}
 }
+
+func TestEquivalentMutantsExplainedInTheCode(t *testing.T) {
+	src := map[string]string{"ops/b.go": "package ops\n\n" +
+		"func f(n int) bool {\n" +
+		"\t// equivalent mutant: CONDITIONALS_BOUNDARY: n == 18 takes the general path, which writes the same text\n" +
+		"\tif n <= 18 {\n" +
+		"\t\treturn n > 0 // equivalent mutant: CONDITIONALS_NEGATION, CONDITIONALS_BOUNDARY: callers pass n > 0\n" +
+		"\t}\n" +
+		"\treturn n < 3\n" +
+		"}\n"}
+	read := func(f string) ([]byte, error) { return []byte(src[f]), nil }
+	lived := []string{
+		"ops/b.go:5:7 CONDITIONALS_BOUNDARY",
+		"ops/b.go:5:7 CONDITIONALS_NEGATION",
+		"ops/b.go:6:12 CONDITIONALS_BOUNDARY",
+		"ops/b.go:8:11 CONDITIONALS_BOUNDARY",
+	}
+	open, explained, err := equivalents(lived, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"ops/b.go:5:7 CONDITIONALS_NEGATION", "ops/b.go:8:11 CONDITIONALS_BOUNDARY"}; !slices.Equal(open, want) {
+		t.Errorf("still open %v, want %v (an explanation covers the operators it names, on its line or the line below)", open, want)
+	}
+	if len(explained) != 2 {
+		t.Errorf("explained %v", explained)
+	}
+}
