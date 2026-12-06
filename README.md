@@ -136,7 +136,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/resu
 go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -check <部分名>…   # 不计时的检查，报“可以测了”之前跑
 ```
 
-- **一台机器同一时间只量一个，量时不跑检查**：用系统临时目录里的 `gearbench.lock` 排队，别的 Gear、别的 worktree 正在量时等它量完；`gearcheck` 共享同一把锁，量的时候检查等着，检查在跑时测量等着。量的时候在锁文件里记下进程号、`gearbench <部分名>… in <目录>` 与开始的时间，放开锁时清空；等着的一方开始等时与之后每分钟把它报出来（记录的进程已经不在时不信它）。
+- **一台机器同一时间只量一个，量时不跑检查**：用 `/tmp/gearbench.lock` 排队（固定的路径，不随 `TMPDIR` 变：各个 worktree 把临时目录设到别处时排的仍是同一把锁），别的 Gear、别的 worktree 正在量时等它量完；`gearcheck` 共享同一把锁，量的时候检查等着，检查在跑时测量等着。量的时候在锁文件里记下进程号、`gearbench <部分名>… in <目录>` 与开始的时间，放开锁时清空；等着的一方开始等时与之后每分钟把它报出来（记录的进程已经不在时不信它）。
 - **直接量，不等机器空下来**（理由见 launchpad `docs/platform/gears.md` 2.3 节“怎样测”）：每轮量完算这一轮里别的程序（全机的 CPU 减去这次测量自己起的进程）用了多少核，记在这一轮原始输出的最后一行，不重量；读数可疑的部分自己单独重测。要门槛的给 `-quiet <核数>`：每轮开始前别的程序 5 秒内平均超过它就等，每分钟报一次最忙的进程，一轮里超过它就作废重量（机器常驻的远程桌面与桌面环境约 0.3 核，编译、测试一来就是一两个核）。
 - **电源模式**：开始时记下原来的模式、切到 performance，结束时（包括被 Ctrl-C 或 SIGTERM 停下）切回去；没有 `powerprofilesctl` 的机器不切。
 - **轮次**：默认两轮（`-rounds`），每轮每个候选跑 5 次取中位数（`-count`）；每轮的原始输出写在 `bench/results/<日期>-<提交>/round-N.txt`（`-name` 改名），开头记电源模式、Go 版本、CPU、内核、提交与时间。
