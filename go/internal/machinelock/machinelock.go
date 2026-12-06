@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,14 +16,16 @@ var (
 	report = time.Minute
 )
 
+var file = "/tmp/gearbench.lock"
+
 var ErrWaited = errors.New("gave up waiting for the machine lock")
 
 func Take(exclusive bool, name, what string, wait time.Duration, log io.Writer) (func(), error) {
-	return take(filepath.Join(os.TempDir(), "gearbench.lock"), exclusive, name, what, wait, log)
+	return take(file, exclusive, name, what, wait, log)
 }
 
 func take(p string, exclusive bool, name, what string, wait time.Duration, log io.Writer) (func(), error) {
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // the lock file in the system's temporary directory, as designed
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // the machine's lock file, as designed
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +92,7 @@ func holder(p string, exclusive bool, now time.Time) string {
 }
 
 func record(p string) (int, time.Time, string, bool) {
-	b, err := os.ReadFile(p) //nolint:gosec // the lock file in the system's temporary directory, as designed
+	b, err := os.ReadFile(p) //nolint:gosec // the machine's lock file, as designed
 	if err != nil {
 		return 0, time.Time{}, "", false
 	}

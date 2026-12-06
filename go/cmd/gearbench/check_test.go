@@ -92,8 +92,6 @@ func TestJudgeCheck(t *testing.T) {
 	}
 }
 
-// A part decided by fit has candidates without footprint programs: it is not timed, so -check says that instead of
-// failing to build ./footprint/.
 func TestCheckNamesCandidatesWithoutFootprint(t *testing.T) {
 	err := needFootprints([]Candidate{{Part: "p", Name: "自己写", Footprint: "own"}, {Part: "q", Name: "自己写"}})
 	if err == nil || !strings.Contains(err.Error(), "q / 自己写") || !strings.Contains(err.Error(), "-load") {

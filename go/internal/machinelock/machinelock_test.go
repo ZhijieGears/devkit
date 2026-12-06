@@ -100,3 +100,20 @@ func TestMeasurementWaitsForChecks(t *testing.T) {
 		t.Errorf("report %q should name the checks, not the dead measurement", log.String())
 	}
 }
+
+func TestLockIsTheSameWhateverTMPDIRSays(t *testing.T) {
+	p := fast(t)
+	old := file
+	file = p
+	t.Cleanup(func() { file = old })
+	unlock, err := take(p, true, "gearbench", "gearbench sum in /g", 0, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	t.Setenv("TMPDIR", t.TempDir())
+	_, err = Take(true, "gearbench", "gearbench sum in /h", 30*time.Millisecond, io.Discard)
+	if !errors.Is(err, ErrWaited) {
+		t.Fatalf("got %v, want ErrWaited: a worktree with its own TMPDIR took a lock of its own", err)
+	}
+}
