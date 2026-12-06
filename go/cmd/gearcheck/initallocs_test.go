@@ -14,6 +14,7 @@ import (
 const trace = `init internal/bytealg @0 ms, 0 ms clock, 0 bytes, 0 allocs
 init unicode @0.1 ms, 0.02 ms clock, 13280 bytes, 20 allocs
 init example.com/lib @0.2 ms, 0 ms clock, 4096 bytes, 9 allocs
+init example.com/tables @0.2 ms, 0 ms clock, 20000 bytes, 9 allocs
 init example.com/big @0.2 ms, 0 ms clock, 90000 bytes, 9 allocs
 init example.com/shared @0.2 ms, 0 ms clock, 3000 bytes, 9 allocs
 init example.com/small @0.2 ms, 0 ms clock, 256 bytes, 2 allocs
@@ -26,7 +27,7 @@ init github.com/ZhijieGears/other/v3/ops @2.2 ms, 0 ms clock, 100 bytes, 1 alloc
 
 func TestJudgeInit(t *testing.T) {
 	allocs, err := parseInitTrace(strings.NewReader(trace))
-	if err != nil || len(allocs) != 11 {
+	if err != nil || len(allocs) != 12 {
 		t.Fatalf("%v %v", allocs, err)
 	}
 	shared, err := parseExemptions("shared", strings.NewReader("# c\nexample.com/shared 4KiB ogen\nexample.com/unused 1KiB other Gears\n"))
@@ -41,10 +42,10 @@ func TestJudgeInit(t *testing.T) {
 	other := contractShape{operations: 17, patterns: 1}
 	got := judgeInit(allocs, "example.com/gear", gens(own, "github.com/ZhijieGears/other/v3/gen", other), shared, gear)
 	want := []string{
-		"example.com/lib allocates 4096 B in 9 allocs at init, above 256 B: replace it, or give the reason in init-allocations.txt",
+		"example.com/tables allocates 20000 B in 9 allocs at init, above 16384 B: replace it, or give the reason in init-allocations.txt (the maintainer decides)",
 		"example.com/big allocates 90000 B at init, more than the 65536 B its exemption allows: review the reason again",
 		"example.com/gear/ops allocates 298936 B in 1558 allocs at init, above its limit of 256 B: build it in a load unit instead (launchpad docs/platform/performance.md section 2)",
-		"init-allocations.txt: example.com/small no longer allocates more than 256 B at init (or is gone): remove its line",
+		"init-allocations.txt: example.com/small no longer allocates more than 16384 B at init (or is gone): remove its line",
 		"init-allocations.txt: example.com/gear/ops is the Gear's own package; its own packages cannot be exempted",
 	}
 	if !slices.Equal(got, want) {
@@ -58,10 +59,29 @@ func TestJudgeInit(t *testing.T) {
 		t.Errorf("a needed Gear's gen above its own contract's allowance passed:\n%s", strings.Join(got, "\n"))
 	}
 	got = judgeInit(allocs, "example.com/gear", own, shared, gear)
-	if !slices.ContainsFunc(got, func(s string) bool {
-		return strings.HasPrefix(s, "github.com/ZhijieGears/other/v3/gen allocates 8640 B in 60 allocs at init, above 256 B")
-	}) {
-		t.Errorf("the gen of a Gear not in needs got an allowance: %v", got)
+	if slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "github.com/ZhijieGears/other/v3/gen") }) {
+		t.Errorf("the gen of a Gear not in needs is judged as a package outside the Gear, under 16 KiB: %v", got)
+	}
+}
+
+// Every package outside the Gear and the gen code of Gears together allocate at most 1 MiB at init, exempted or not.
+func TestThirdPartyInitTotal(t *testing.T) {
+	allocs := []initAlloc{
+		{"example.com/a", 600 << 10, 1}, {"example.com/b", 500 << 10, 1}, {"example.com/c", 16 << 10, 1},
+		{"unicode", 900 << 10, 1}, {"example.com/gear/gen", 2048, 1},
+	}
+	gear, err := parseExemptions("gear", strings.NewReader("example.com/a 1MiB tables\nexample.com/b 1MiB tables\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := map[string]contractShape{"example.com/gear/gen": {operations: 6}}
+	got := judgeInit(allocs, "example.com/gear", own, nil, gear)
+	want := "packages outside the Gear allocate 1142784 B at init together, above 1048576 B: replace the biggest (example.com/a 614400 B, example.com/b 512000 B, example.com/c 16384 B)"
+	if !slices.Equal(got, []string{want}) {
+		t.Errorf("got\n%s", strings.Join(got, "\n"))
+	}
+	if got := judgeInit(allocs[1:], "example.com/gear", own, nil, gear[1:]); len(got) != 0 {
+		t.Errorf("within the total: %v", got)
 	}
 }
 

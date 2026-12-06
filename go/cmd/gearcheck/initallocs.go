@@ -24,7 +24,14 @@ import (
 // pattern of the contract (`^[A-Z]{2}$` about 2.9 KiB, `^#[0-9A-Fa-f]{6}$` about 4.5 KiB), and has no option to
 // defer either (gen/_template/globals.tmpl): fuzzymatch's gen, 6 operations, 2048 B; identifier's, 17 operations
 // and one pattern, 8656 B; barcode's, 2 operations and one pattern, 5536 B.
+//
+// Packages outside the Gear (not its own, not the gen code of a Gear) may allocate up to 16 KiB each without an
+// exemption, and 1 MiB together, exempted or not (launchpad docs/platform/performance.md section 2): Go 1.27.4's own
+// unicode takes 13 KiB, shopspring/decimal 16640 B (identifier, 2026-12), so 16 KiB passes small tables and flags
+// the packages that build big ones.
 const (
+	initThirdParty    = 16 << 10
+	initThirdPartyAll = 1 << 20
 	initLimit         = 256
 	initPerOperation  = 512
 	initPerPattern    = 8 << 10
@@ -118,6 +125,8 @@ func judgeInit(allocs []initAlloc, module string, gens map[string]contractShape,
 	}
 	used := map[string]bool{}
 	var out []string
+	var third []initAlloc
+	var thirdTotal int64
 	for _, a := range allocs {
 		c, gen := gens[a.pkg]
 		switch {
@@ -133,24 +142,35 @@ func judgeInit(allocs []initAlloc, module string, gens map[string]contractShape,
 			if a.bytes > c.limit() {
 				out = append(out, fmt.Sprintf("%s allocates %d B in %d allocs at init, above the %d B its Gear's contract allows (%d operations, %d patterns): build it in a load unit instead (launchpad docs/platform/performance.md section 2)", a.pkg, a.bytes, a.allocs, c.limit(), c.operations, c.patterns))
 			}
-		case standard(a.pkg) || a.bytes <= initLimit:
+		case standard(a.pkg):
+		case a.bytes <= initThirdParty:
+			third, thirdTotal = append(third, a), thirdTotal+a.bytes
 		default:
+			third, thirdTotal = append(third, a), thirdTotal+a.bytes
 			e, ok := exempt[a.pkg]
 			used[a.pkg] = ok
 			switch {
 			case !ok:
-				out = append(out, fmt.Sprintf("%s allocates %d B in %d allocs at init, above %d B: replace it, or give the reason in %s", a.pkg, a.bytes, a.allocs, initLimit, initAllocationsTx))
+				out = append(out, fmt.Sprintf("%s allocates %d B in %d allocs at init, above %d B: replace it, or give the reason in %s (the maintainer decides)", a.pkg, a.bytes, a.allocs, initThirdParty, initAllocationsTx))
 			case a.bytes > e.most:
 				out = append(out, fmt.Sprintf("%s allocates %d B at init, more than the %d B its exemption allows: review the reason again", a.pkg, a.bytes, e.most))
 			}
 		}
+	}
+	if thirdTotal > initThirdPartyAll {
+		slices.SortStableFunc(third, func(a, b initAlloc) int { return int(b.bytes - a.bytes) })
+		var biggest []string
+		for _, a := range third[:min(3, len(third))] {
+			biggest = append(biggest, fmt.Sprintf("%s %d B", a.pkg, a.bytes))
+		}
+		out = append(out, fmt.Sprintf("packages outside the Gear allocate %d B at init together, above %d B: replace the biggest (%s)", thirdTotal, initThirdPartyAll, strings.Join(biggest, ", ")))
 	}
 	for _, e := range gear {
 		switch {
 		case ownPackage(e.pkg, module):
 			out = append(out, fmt.Sprintf("%s: %s is the Gear's own package; its own packages cannot be exempted", initAllocationsTx, e.pkg))
 		case !used[e.pkg]:
-			out = append(out, fmt.Sprintf("%s: %s no longer allocates more than %d B at init (or is gone): remove its line", initAllocationsTx, e.pkg, initLimit))
+			out = append(out, fmt.Sprintf("%s: %s no longer allocates more than %d B at init (or is gone): remove its line", initAllocationsTx, e.pkg, initThirdParty))
 		}
 	}
 	return out
