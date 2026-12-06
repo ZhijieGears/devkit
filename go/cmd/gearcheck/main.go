@@ -49,12 +49,20 @@ func main() {
 	since := flag.String("since", "", "run the steps the changes since this commit need (CI: the commit before the push)")
 	race := flag.Bool("race", false, "run the tests with the race detector")
 	tag := flag.String("tag", "", "a release tag to check against the contract's info.version")
+	mutateFlag := flag.Bool("mutate", false, "only the mutation check (by hand, not in CI) of the own ops/ files changed since -since (default: since the branch left origin/main; -all: every one)")
 	wait := flag.Duration("wait", 0, "most time to wait for a running measurement (gearbench) to finish, e.g. 15m; 0: no bound. Past it gearcheck exits with status 3")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage, in the root of a Gear's or shared library's clone or worktree:\n  gearcheck [-all | -since REV] [-race] [-tag vX.Y.Z] [-wait DURATION]\nby default it runs the steps the changes since the branch left origin/main need")
+		fmt.Fprintln(os.Stderr, "usage, in the root of a Gear's or shared library's clone or worktree:\n  gearcheck [-all | -since REV] [-race] [-tag vX.Y.Z] [-wait DURATION]\n  gearcheck -mutate [-all | -since REV] [-wait DURATION]\nby default it runs the steps the changes since the branch left origin/main need")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *mutateFlag {
+		if err := mutate(*all, *since, *wait); err != nil {
+			fmt.Fprintln(os.Stderr, "gearcheck:", err)
+			os.Exit(exitStatus(err))
+		}
+		return
+	}
 	failed, err := run(*all, *since, *race, *tag, *wait)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gearcheck:", err)

@@ -33,6 +33,20 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 - 同一台机器上几个 gearcheck 一起跑时，golangci-lint 排队（`run.allow-serial-runners`），不报 “parallel golangci-lint is running”。
 - 有 `gearbench` 在量时先等它量完（共享它的锁）：开始等时与之后每分钟报一次锁在谁手里（进程号、量的是哪个仓库的哪些部分、从什么时候开始）。`-wait <时长>`（如 `15m`）给等待设上限，到了就报出锁在谁手里并以退出码 3 结束（检查失败是 1），不必在外面套 `timeout`；默认不设上限。
 
+### 变异检查（`-mutate`）
+
+launchpad `docs/platform/gears.md` 2.4 节：发布前手动跑，不在 CI 里。只做这一项，别的步骤不跑：
+
+```sh
+go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> -mutate [-since <上次检查的提交> | -all] [-wait <时长>]
+```
+
+- **变异哪些**：Gear 自己的 `ops/` 下的 Go 文件（不含测试），只取 `-since` 那个提交以来改过的（含没提交的）；不给 `-since` 时从这个分支离开 `origin/main` 算，`-all` 是全部。跑完印出 `checked at <提交>`，下次把它交给 `-since`。没有要变异的文件时只印这一行。
+- **怎样跑**：[gremlins](https://github.com/go-gremlins/gremlins) v0.7.0（`go run`，版本钉在 gearcheck 里）：`--coverpkg ./ops/...` 让根包的用例测试算进 `ops/` 的覆盖，`--integration` 每个变异体跑整个模块的测试，加开 `INVERT_LOGICAL`（`&&` ↔ `||`），别的文件用 `--exclude-files` 排除。
+- **报什么**：存活的变异体（`lived:`）与没有测试走到的（`not covered:`），每个一行：文件、行、列、算子；有就退出码 1。每个要么补一个杀死它的用例，要么在代码旁写明为什么与原代码等价。超时的不算存活。
+- 与 `gearbench` 共用一把锁，量的时候等着。
+- **为什么是 gremlins**：kb知识库 11.08.09 把它定为 Go 的默认；v0.7.0（2026-12-01）有人维护，go-mutesting 的原项目已停、分支没有发布版本；它有这一步要的全部选项与 JSON 输出。一次运行的成本是每个变异体一次 `go test`，用哪个工具造变异体都一样，所以自己写一个变异器只多出要维护的代码、不更省。taxcalc 的 `ops/`（1205 行，Go 1.27.4，2 个 worker）实测：280 个变异体 177 s，内存最多 229 MB；只变异其中一个文件（30 个变异体）17 s。
+
 ### 初始化时的分配
 
 构建 `cmd/gear-<名字>`，用 `GODEBUG=inittrace=1` 跑 `version`（启动、立刻退出），读每个包初始化时分配的字节数。环境里只给这一个变量：第一次读环境变量时 Go 把整个环境复制成一张表，记在最先读它的那个包头上，带着调用方的环境量，读数会随机器变（GitHub 的运行器上多出 13 KiB）。Python 的 Gear 对应的是 `python -X importtime`，第一个 Python 的 Gear 出现时再加。
