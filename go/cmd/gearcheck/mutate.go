@@ -20,12 +20,10 @@ import (
 // maintained, where go-mutesting's original stopped and its fork has no release; it has what the check needs
 // (--coverpkg so the root package's case tests cover ops/, --integration to run them per mutant, --exclude-files,
 // JSON output). A run's cost is a go test per mutant whichever tool makes the mutant, so a mutator of our own would
-// add code to keep without making it cheaper. Measured on taxcalc's ops/ (1205 lines, Go 1.27.4, 2 workers): 280
+// add code to keep without making it cheaper. Measured on taxcalc's ops/ (1205 lines, Go 1.27.4, 2 workers, without INVERT_LOGICAL): 280
 // mutants in 177 s, 229 MB at most.
 const gremlins = "github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0"
 
-// mutationTargets is the Gear's own ops/ code to mutate: every non-test Go file under ops/ when changed is nil
-// (-all), else those of them among the changed files.
 func mutationTargets(changed, tracked []string) []string {
 	var out []string
 	for _, f := range tracked {
@@ -37,7 +35,6 @@ func mutationTargets(changed, tracked []string) []string {
 	return out
 }
 
-// mutationExclusion is the gremlins --exclude-files pattern for every tracked file but the targets.
 func mutationExclusion(targets, tracked []string) string {
 	var others []string
 	for _, f := range tracked {
@@ -51,7 +48,6 @@ func mutationExclusion(targets, tracked []string) string {
 	return "^(?:" + strings.Join(others, "|") + ")$"
 }
 
-// survivors reads gremlins' JSON output: the mutants the tests let live, and those no test reaches.
 func survivors(r io.Reader) (lived, uncovered []string, err error) {
 	var res struct {
 		Files []struct {
@@ -80,7 +76,8 @@ func survivors(r io.Reader) (lived, uncovered []string, err error) {
 }
 
 // mutate is gearcheck -mutate: the mutation check of the own ops/ files changed since the last check (-since, by
-// default since the branch left origin/main; -all for every one), run by hand before a release, not in CI.
+// default since the branch left origin/main; -all for every one), run by hand before a release, not in CI
+// (launchpad docs/platform/gears.md section 2.4).
 func mutate(all bool, since string, wait time.Duration) error {
 	if _, err := os.Stat(".git"); err != nil {
 		return errors.New("run it in the root of a clone or worktree")

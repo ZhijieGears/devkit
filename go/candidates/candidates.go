@@ -20,7 +20,8 @@ import (
 // with a successful Release. Both are decided, and their records are checked in full.
 var Statuses = []string{"未开始", "进行中", "已选定", "已发布"}
 
-// Decided tells whether the part's choice is merged into main (已选定) or released (已发布).
+// Decided tells whether the part's choice is merged into main (已选定) or released (已发布), launchpad
+// docs/platform/gears.md section 2.3.
 func (p Part) Decided() bool { return p.Status == "已选定" || p.Status == "已发布" }
 
 var langs = []string{"go", "python", "rust"}
@@ -32,7 +33,6 @@ type File struct {
 	Load      *Load             `yaml:"load,omitempty" json:"load,omitempty"`
 	Functions map[string][]Part `yaml:"functions" json:"functions"`
 
-	// benchLoad: the Gear has bench/load, which measures its load units (devkit's bench.Load).
 	benchLoad bool
 }
 
@@ -264,7 +264,8 @@ func (c Candidate) ListedName() string {
 	return n
 }
 
-// Measured tells whether the candidate has readings, that is, was timed; cases alone come from running it for fit.
+// Measured tells whether the candidate has readings, that is, was timed; cases alone come from running it for fit
+// (launchpad docs/platform/gears.md section 2.3).
 func (c Candidate) Measured() bool { return !c.empty() }
 
 type Same struct {
@@ -588,7 +589,7 @@ func (p Part) PassesFit(c Candidate) bool {
 }
 
 // FitCount is how many candidates of the part pass fit, a candidate counting once whichever of its forms passes and
-// the own implementation counting as one.
+// the own implementation counting as one (launchpad docs/platform/gears.md section 2.3).
 func (p Part) FitCount() int {
 	fit := map[string]bool{}
 	for _, c := range p.Candidates {

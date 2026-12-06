@@ -25,7 +25,6 @@ var goAPI = []struct{ name, shape string }{
 	{"Handler", "func(*Gear) (net/http.Handler, error)"},
 }
 
-// goAPIProblems compares the exported Go API of the package in dir (its non-test files) with goAPI.
 func goAPIProblems(dir string) ([]string, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
