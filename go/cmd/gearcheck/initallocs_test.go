@@ -67,8 +67,11 @@ func TestJudgeInit(t *testing.T) {
 // Every package outside the Gear and the gen code of Gears together allocate at most 1 MiB at init, exempted or not.
 func TestThirdPartyInitTotal(t *testing.T) {
 	allocs := []initAlloc{
-		{"example.com/a", 600 << 10, 1}, {"example.com/b", 500 << 10, 1}, {"example.com/c", 16 << 10, 1},
-		{"unicode", 900 << 10, 1}, {"example.com/gear/gen", 2048, 1},
+		{"example.com/a", 600 << 10, 1},
+		{"example.com/b", 500 << 10, 1},
+		{"example.com/c", 16 << 10, 1},
+		{"unicode", 900 << 10, 1},
+		{"example.com/gear/gen", 2048, 1},
 	}
 	gear, err := parseExemptions("gear", strings.NewReader("example.com/a 1MiB tables\nexample.com/b 1MiB tables\n"))
 	if err != nil {

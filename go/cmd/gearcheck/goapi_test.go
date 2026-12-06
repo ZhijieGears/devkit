@@ -54,17 +54,21 @@ func TestGoAPIMatchesTheTemplate(t *testing.T) {
 	for name, tc := range map[string]struct{ from, to, want string }{
 		"New without data": {
 			"func New(dataDir string, c gk.Config) (*Gear, *gk.Units, error) { return nil, nil, nil }", "func New() *Gear { return nil }",
-			"New is func() *Gear, want func(string, github.com/ZhijieGears/gearkit/go.Config) (*Gear, *github.com/ZhijieGears/gearkit/go.Units, error)"},
+			"New is func() *Gear, want func(string, github.com/ZhijieGears/gearkit/go.Config) (*Gear, *github.com/ZhijieGears/gearkit/go.Units, error)",
+		},
 		"no Open": {
 			"func Open(dataDir string, c gk.Config) (http.Handler, error) { return nil, nil }", "",
-			"no exported Open: want func(string, github.com/ZhijieGears/gearkit/go.Config) (net/http.Handler, error)"},
+			"no exported Open: want func(string, github.com/ZhijieGears/gearkit/go.Config) (net/http.Handler, error)",
+		},
 		"no Handler": {
 			"func Handler(g *Gear) (http.Handler, error) { return nil, nil }", "",
-			"no exported Handler: want func(*Gear) (net/http.Handler, error)"},
+			"no exported Handler: want func(*Gear) (net/http.Handler, error)",
+		},
 		"Manifest a string": {"var Manifest []byte", "var Manifest string", "Manifest is var string, want var []byte"},
 		"Handler a method": {
 			"func Handler(g *Gear) (http.Handler, error) { return nil, nil }", "func (g *Gear) Handler() (http.Handler, error) { return nil, nil }",
-			"no exported Handler"},
+			"no exported Handler",
+		},
 	} {
 		src := strings.Replace(templateAPI, tc.from, tc.to, 1)
 		if got := apiOf(t, src); !slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, tc.want) }) {
