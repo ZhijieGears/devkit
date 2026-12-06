@@ -89,6 +89,18 @@ func heap() uint64 {
 }
 
 func Footprint[C any](cases func() []C, run func(C)) {
+	fmt.Printf("heap_bytes %d\n", footprint(cases, run, nil))
+}
+
+func FootprintWith[C any](cases func() []C, run func(C), outside func() uint64) {
+	fmt.Printf("heap_bytes %d\n", footprint(cases, run, outside))
+}
+
+func footprint[C any](cases func() []C, run func(C), outside func() uint64) uint64 {
+	var out0 uint64
+	if outside != nil {
+		out0 = outside()
+	}
 	cs := cases()
 	pass := func() {
 		for _, c := range cs {
@@ -101,6 +113,10 @@ func Footprint[C any](cases func() []C, run func(C)) {
 		pass()
 	}
 	cs = nil
-	fmt.Printf("heap_bytes %d\n", heap())
+	h := heap()
 	runtime.KeepAlive(run)
+	if outside != nil {
+		h += outside() - out0
+	}
+	return h
 }

@@ -142,3 +142,14 @@ var gcsBefore = func() uint32 {
 	runtime.ReadMemStats(&m)
 	return m.NumGC
 }()
+
+func TestFootprintAddsWhatGrewOutsideTheGoHeap(t *testing.T) {
+	outside := uint64(1000)
+	cases := func() []int { outside += 500; return []int{1, 2} }
+	run := func(int) { outside += 10 }
+	plain := footprint(cases, run, nil)
+	got := footprint(cases, run, func() uint64 { return outside })
+	if got < plain+500 || got > plain+500+10*2*footprintMaxPasses+1<<16 {
+		t.Errorf("with the C heap %d, without %d: want what grew outside since the start added", got, plain)
+	}
+}
