@@ -186,13 +186,36 @@ var LicenseUses = []string{"project", "blueprint", "none"}
 // Fit is the five fit items of section 2.3 for a library candidate, measured or not. Function scope is also the
 // candidate's cases.
 type Fit struct {
-	Extras     string `yaml:"extras" json:"extras"`
-	Coverage   string `yaml:"coverage,omitempty" json:"coverage,omitempty"`
-	Released   string `yaml:"released" json:"released"`
-	Commits    *int   `yaml:"commits" json:"commits"`
-	LicenseUse string `yaml:"license_use" json:"license_use"`
-	Deploy     string `yaml:"deploy" json:"deploy"`
-	Vulns      string `yaml:"vulns" json:"vulns"`
+	Extras     string   `yaml:"extras" json:"extras"`
+	Coverage   string   `yaml:"coverage,omitempty" json:"coverage,omitempty"`
+	Released   string   `yaml:"released" json:"released"`
+	Commits    *Commits `yaml:"commits" json:"commits"`
+	LicenseUse string   `yaml:"license_use" json:"license_use"`
+	Deploy     string   `yaml:"deploy" json:"deploy"`
+	Vulns      string   `yaml:"vulns" json:"vulns"`
+}
+
+type Commits struct {
+	N    int
+	None bool
+}
+
+func (c *Commits) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode && n.Value == "none" {
+		c.None = true
+		return nil
+	}
+	if err := n.Decode(&c.N); err != nil {
+		return fmt.Errorf("fit commits=%q is not a count of commits or none", n.Value)
+	}
+	return nil
+}
+
+func (c Commits) MarshalJSON() ([]byte, error) {
+	if c.None {
+		return []byte(`"none"`), nil
+	}
+	return json.Marshal(c.N)
 }
 
 var releasedDate = regexp.MustCompile(`^(none|\d{4}-\d{2}-\d{2})$`)
@@ -205,7 +228,7 @@ func (f *Fit) problems() []string {
 	if f.Released != "" && !releasedDate.MatchString(f.Released) {
 		out = append(out, fmt.Sprintf("fit released=%q is not YYYY-MM-DD or none", f.Released))
 	}
-	if f.Commits != nil && *f.Commits < 0 {
+	if f.Commits != nil && !f.Commits.None && f.Commits.N < 0 {
 		out = append(out, "fit commits is negative")
 	}
 	if f.LicenseUse != "" && !slices.Contains(LicenseUses, f.LicenseUse) {

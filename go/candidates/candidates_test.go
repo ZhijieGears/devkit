@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -185,6 +186,29 @@ func TestNoReferenceWithWhy(t *testing.T) {
 	body = strings.Replace(body, "    rewrite: {condition: flawed", "    no_reference: 会拆分的实现都要 .NET 或 JVM\n    rewrite: {condition: flawed", 1)
 	if errs, inc := incomplete(t, body); len(errs) != 0 || len(inc) != 0 {
 		t.Errorf("errors %q, incomplete %q", errs, inc)
+	}
+}
+
+func TestCommitsNoneForClosedSource(t *testing.T) {
+	body := strings.Replace(complete, "released: none, commits: 0,", "released: none, commits: none,", 1)
+	if errs, inc := incomplete(t, body); len(errs) != 0 || len(inc) != 0 {
+		t.Fatalf("commits: none: errors %q, incomplete %q", errs, inc)
+	}
+	f := mustRead(t, body)
+	b, err := json.Marshal(f.Functions["读取"][0].Candidates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"commits":"none"`, `"commits":120`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("JSON %s lacks %s", b, want)
+		}
+	}
+	for _, bad := range []string{"commits: some,", "commits: -1,", "commits: 1.5,"} {
+		errs := read(t, strings.Replace(complete, "commits: 0,", bad, 1), nil)
+		if !slices.ContainsFunc(errs, func(e string) bool { return strings.Contains(e, "commits") }) {
+			t.Errorf("%q accepted: %q", bad, errs)
+		}
 	}
 }
 
