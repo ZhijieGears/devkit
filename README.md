@@ -114,6 +114,7 @@ Gear 比性能时的计时测量（launchpad `docs/platform/gears.md` 2.3 节）
 ```sh
 go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> [-load] <部分名>…  # 测量并写回；-load 加量加载的读数（可以不带部分名）
 go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/results/<那次> [<部分名>…]   # 只把已有的结果写回
+go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -check <部分名>…   # 不计时的检查，报“可以测了”之前跑
 ```
 
 - **一台机器同一时间只量一个，量时不跑检查**：用系统临时目录里的 `gearbench.lock` 排队，别的 Gear、别的 worktree 正在量时等它量完；`gearcheck` 共享同一把锁，量的时候检查等着，检查在跑时测量等着。量的时候在锁文件里记下进程号、`gearbench <部分名>… in <目录>` 与开始的时间，放开锁时清空；等着的一方开始等时与之后每分钟把它报出来（记录的进程已经不在时不信它）。
@@ -121,6 +122,8 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/resu
 - **电源模式**：开始时记下原来的模式、切到 performance，结束时（包括被 Ctrl-C 或 SIGTERM 停下）切回去；没有 `powerprofilesctl` 的机器不切。
 - **轮次**：默认两轮（`-rounds`），每轮每个候选跑 5 次取中位数（`-count`）；每轮的原始输出写在 `bench/results/<日期>-<提交>/round-N.txt`（`-name` 改名），开头记电源模式、Go 版本、CPU、内核、提交与时间。
 - **常驻内存只在第一轮量**：每个候选一个程序、跑 100 遍才量一次，轮与轮之间读数只差 0.1–4%（例如 8596992 与 8594400 B），再量一轮不多给信息；耗时与 CPU 时间照样每轮量，几轮之间的差就是波动。
+- **`-check`**：不计时、不拿锁、不写任何文件、不切电源模式，子代理报“可以测了”之前跑。对点名的部分：核对候选与 `candidates.yaml`、写回能不能写（与下一条同一段代码）；`bench/compare` 的正确性测试与每个基准各跑一遍（`-benchtime 1x`），每个 Go 的候选报用例通过数，基准没跑到的报错；每个原生候选的命令跑一遍（`GEARBENCH_MEM=1`），三种行缺了报错；每个常驻内存程序与 `baseline` 各跑三遍，取中位数，低于 `baseline` 超过两者三遍里的波动就报错（`baseline` 不能比候选重：多半是候选的程序少带了 Gear 共同的部分，或 `baseline` 在量之前多建了东西），在波动之内的记作 +0 B。原生命令的 `mem` 或 `alloc` 是负数也报错。有错退出码 1，全过印 `ready to measure`。
+- **低于基线的读数写成 0，但说出来**：计时的测量里，常驻内存低于 `baseline`、原生命令的 `mem` 或 `alloc` 是负数时照旧写 0，并在最后的摘要里印一行 `warning:` 带原始的数，真的 0（不留堆的 Rust 库）与程序写错了才能分开；分不清时跑 `-check`。
 - **先核对再量**：开始前跑 `bench/list`、读 `bench/native.yaml`，要量的候选在 `candidates.yaml` 里缺条目、或同一个条目两处都列了，就报出全部、不开始（与 gearcheck 的核对是同一个）。还要确认每个要量的候选（自己写的、Go 的与原生的）在它的部分下有一行单行的流式映射（`- {name: …, …}`），写回只认这种行：用写回的同一段匹配空跑一遍，写不进去的全部报出、不开始。
 - **别的语言的候选按原生方式量**（2.3 节的第一步）：`bench/native.yaml` 列出每个这样的候选与跑它的命令，命令把它自己的基准工具（criterion、pyperf、C 的计时程序）的结果转成下面的行格式。版本要钉住：Rust 用 `Cargo.lock`，Python 在命令里写 `uv run --no-project --with <包>==<版本>`，Node.js 用 `package.json` 与 `package-lock.json`（`npm ci` 安装）。每轮在 Go 的候选之后各跑一次命令（样本由命令自己取，`-count` 只传给它参考），与 Go 的候选同样两轮、同一次运行、同一份原始输出；读数写进它在 `candidates.yaml` 里的条目。
 - **同样的用例上比**：只给还在竞争的候选比——在 `bench.Part` 的候选上写 `Same: true`；已经因为别的原因出局的（要 cgo 而不允许、缺功能）不写，多量也不多给信息。写了的候选有的用例过、有的不过时，它与 `自己写` 的实现还在它通过的那些用例上各量一次，读数记在这个候选的 `same: {ns, cpu, alloc, own: {ns, cpu, alloc}}`（`own` 是自己写的在这些用例上的读数）；不再为此另立一个部分。哪些候选有 `same` 由那次测量里有没有这两组读数决定，候选的名单只写在 `bench/` 的代码里。这只在 Go 的对比程序里做：别的语言的候选要比时，比它的交付形态（`<名字>@wasm` 这类，经 `bench/list`）。
@@ -134,7 +137,7 @@ Gear 的 `bench/` 模块按这些约定写，`gearbench` 才认得：
 | `bench/list` | `go run ./list [<部分名>…]` 每个 Go 的对比程序跑的候选打一行，Tab 分隔：部分名、候选在这个部分里的序号、候选的列名（`candidates.yaml` 里的 `name`，`own: true` 的写 `自己写`，交付形态的读数写 `<名字>@<形态>`）、只带它的常驻内存程序名；不带部分名时列全部 |
 | `bench/compare` 的基准 | 读环境变量 `PARTS`（换行分隔的部分名，空时全部）；每个部分 `b.Run(<部分名>, …)` 里调 `bench.Part(b, <自己写的序号或 -1>, 候选)`：每个候选给出每个用例一次调用（`Calls`，各候选的用例次序相同）、每个用例对不对（`Pass`）与要不要在同样的用例上比（`Same`）。它跑子基准 `c<序号>`（全部用例）与 `c<自己写>on<k>`、`c<k>on<k>`（候选 k 通过的用例，k 写了 `Same` 且有过有不过时），报告 `ns/value`、`cpu-ns/value`、`B/value` |
 | `bench/compare` 的正确性测试 | 名字含 `Correctness`；每个候选 `t.Logf` 一行 `CASES\t<部分名>\t<候选名>\t<通过>/<总数>` |
-| `bench/native.yaml` | 别的语言的候选，一项一个：`{part: <部分名>, candidate: <candidates.yaml 里的列名>, dir: <bench/ 下的目录，默认 bench/>, run: [<命令>, <参数>…]}`。命令在 `dir` 里运行，环境里有 `GEARBENCH_COUNT`（Go 的候选每轮跑几次，给它参考）与 `GEARBENCH_MEM`（第一轮是 `1`，要量常驻内存）；它在标准输出打印（别的内容打到标准错误，或者不是这几种格式的行照样显示、不记）：`value <ns/value> <cpu-ns/value> <B/value>` 每个样本一行，gearbench 取中位数；`mem <字节>` 只在 `GEARBENCH_MEM=1` 时，是只带这个候选、跑完用例、释放用例之后比不带它的同一个程序多占的（与 Go 的 `footprint` 同义）；`cases <通过>/<总数>`。三项都要量：用那种语言里的办法（Rust 计数的全局分配器、Python 的 `tracemalloc`、C 的 malloc 钩子）。原始输出里记成 `native<Tab><部分名><Tab><候选><Tab><那一行>` |
+| `bench/native.yaml` | 别的语言的候选，一项一个：`{part: <部分名>, candidate: <candidates.yaml 里的列名>, dir: <bench/ 下的目录，默认 bench/>, run: [<命令>, <参数>…]}`。命令在 `dir` 里运行，环境里有 `GEARBENCH_COUNT`（Go 的候选每轮跑几次，给它参考）与 `GEARBENCH_MEM`（第一轮是 `1`，要量常驻内存）；它在标准输出打印（别的内容打到标准错误，或者不是这几种格式的行照样显示、不记）：`value <ns/value> <cpu-ns/value> <B/value>` 每个样本一行，gearbench 取中位数；`mem <字节>` 只在 `GEARBENCH_MEM=1` 时，是只带这个候选、跑完用例、释放用例之后比不带它的同一个程序多占的（与 Go 的 `footprint` 同义）；`mem` 与 `alloc` 印原始的差，低于基线就印负数，不要自己截成 0（gearbench 截，并报出来）；`cases <通过>/<总数>`。三项都要量：用那种语言里的办法（Rust 计数的全局分配器、Python 的 `tracemalloc`、C 的 malloc 钩子）。原始输出里记成 `native<Tab><部分名><Tab><候选><Tab><那一行>` |
 | `bench/footprint/<程序>` | 每个候选一个只带它的程序，另有什么都不带的 `baseline`；`main` 只调 `bench.Footprint(读用例, 跑一个用例)`（`baseline` 跑的什么都不做）：读进用例，反复跑全部用例约 1 秒（让懒加载、对象池与缓存到稳定状态；遍数按第一遍的耗时算，最少 3 遍、最多 100 遍），**释放用例之后**再量堆，打印 `heap_bytes <字节数>`。所以用例不算进任何一个，常驻内存记成它比 `baseline` 多的部分。在 `bench/` 下运行，只在第一轮跑 |
 | `bench/load` | 有加载单位的 Gear 才有：`main` 只调 `bench.Load(open)`，`open(lazy)` 在装上的数据上建出 Gear（`lazy` 为真时全部单位懒加载，否则全部在启动时加载），返回它的加载单位——gearkit 的 `*gearkit.Units`（`Names`、`Load`；数据包由 `Units.Data` 登记进去）。`load list` 列出单位；`load unit <单位>` 在全懒的 Gear 上只加载这一个，量它的耗时、CPU 时间与堆的增量；`load all` 量全部在启动时加载地建出 Gear 的耗时与堆的增量。数据包在 mmap 里，不算堆 |
 

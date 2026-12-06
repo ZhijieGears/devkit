@@ -32,8 +32,8 @@ var (
 	metric        = regexp.MustCompile(`([\d.]+) (ns/value|cpu-ns/value|B/value)`)
 	heapLine      = regexp.MustCompile(`^footprint (\S+) heap_bytes (\d+)$`)
 	casesLine     = regexp.MustCompile(`CASES\t([^\t]+)\t([^\t]+)\t(\d+/\d+)`)
-	nativeReading = regexp.MustCompile(`^(value [\d.]+ [\d.]+ [\d.]+|mem \d+|cases \d+/\d+)$`)
-	nativeLine    = regexp.MustCompile(`^native\t([^\t]+)\t([^\t]+)\t(?:value ([\d.]+) ([\d.]+) ([\d.]+)|mem (\d+)|cases (\d+/\d+))$`)
+	nativeReading = regexp.MustCompile(`^(value [\d.]+ [\d.]+ -?[\d.]+|mem -?\d+|cases \d+/\d+)$`)
+	nativeLine    = regexp.MustCompile(`^native\t([^\t]+)\t([^\t]+)\t(?:value ([\d.]+) ([\d.]+) (-?[\d.]+)|mem (-?\d+)|cases (\d+/\d+))$`)
 )
 
 func nativeKey(part, name string) string { return part + "\t" + name }
@@ -60,12 +60,13 @@ const allUnits = "\x00all"
 type round struct {
 	samples map[string]map[string][]float64
 	heap    map[string]float64
+	heaps   map[string][]float64
 	load    map[string]map[string][]float64
 	native  map[string]*nativeRound
 }
 
 func parseRound(r io.Reader) (round, error) {
-	rd := round{samples: map[string]map[string][]float64{}, heap: map[string]float64{}, load: map[string]map[string][]float64{}, native: map[string]*nativeRound{}}
+	rd := round{samples: map[string]map[string][]float64{}, heap: map[string]float64{}, heaps: map[string][]float64{}, load: map[string]map[string][]float64{}, native: map[string]*nativeRound{}}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
@@ -110,6 +111,7 @@ func parseRound(r io.Reader) (round, error) {
 				return rd, err
 			}
 			rd.heap[m[1]] = v
+			rd.heaps[m[1]] = append(rd.heaps[m[1]], v)
 		}
 	}
 	return rd, sc.Err()
@@ -145,29 +147,50 @@ func (rd round) addNative(m []string) error {
 	return nil
 }
 
-func summariseNative(natives []benchlist.Native, rounds []round) (map[[2]string]*Reading, error) {
+func summariseNative(natives []benchlist.Native, rounds []round) (map[[2]string]*Reading, []string, error) {
 	out := map[[2]string]*Reading{}
+	var warnings []string
 	for _, n := range natives {
 		k := nativeKey(n.Part, n.Candidate)
 		rd := &Reading{}
+		var lowAlloc int64
 		for ri, r := range rounds {
 			s := r.native[k]
 			if s == nil || len(s.ns) == 0 {
-				return nil, fmt.Errorf("round %d has no value line from the native command of %s / %s", ri+1, n.Part, n.Candidate)
+				return nil, nil, fmt.Errorf("round %d has no value line from the native command of %s / %s", ri+1, n.Part, n.Candidate)
 			}
 			if ri == 0 {
 				if len(s.mem) == 0 || s.cases == "" {
-					return nil, fmt.Errorf("round 1 lacks the mem or cases line from the native command of %s / %s", n.Part, n.Candidate)
+					return nil, nil, fmt.Errorf("round 1 lacks the mem or cases line from the native command of %s / %s", n.Part, n.Candidate)
 				}
-				rd.Mem, rd.Cases = []int64{median(s.mem)}, s.cases
+				mem := median(s.mem)
+				if mem < 0 {
+					warnings = append(warnings, fmt.Sprintf("%s / %s: %s: written as 0, check the native command", n.Part, n.Candidate, nativeBelow("mem", mem, "B")))
+				}
+				rd.Mem, rd.Cases = []int64{max(0, mem)}, s.cases
 			} else if s.cases != "" && s.cases != rd.Cases {
-				return nil, fmt.Errorf("the native command of %s / %s passes %s in round 1 and %s in round %d", n.Part, n.Candidate, rd.Cases, s.cases, ri+1)
+				return nil, nil, fmt.Errorf("the native command of %s / %s passes %s in round 1 and %s in round %d", n.Part, n.Candidate, rd.Cases, s.cases, ri+1)
 			}
-			rd.NS, rd.CPU, rd.Alloc = append(rd.NS, median(s.ns)), append(rd.CPU, median(s.cpu)), append(rd.Alloc, median(s.alloc))
+			alloc := median(s.alloc)
+			if alloc < 0 && lowAlloc == 0 {
+				lowAlloc = alloc
+			}
+			rd.NS, rd.CPU, rd.Alloc = append(rd.NS, median(s.ns)), append(rd.CPU, median(s.cpu)), append(rd.Alloc, max(0, alloc))
+		}
+		if lowAlloc < 0 {
+			warnings = append(warnings, fmt.Sprintf("%s / %s: %s: written as 0, check the native command", n.Part, n.Candidate, nativeBelow("alloc", lowAlloc, "B/value")))
 		}
 		out[[2]string{n.Part, n.Candidate}] = rd
 	}
-	return out, nil
+	return out, warnings, nil
+}
+
+func nativeBelow(what string, v int64, unit string) string {
+	return fmt.Sprintf("native %s %d %s is below its baseline", what, v, unit)
+}
+
+func footprintBelow(program string, h, base float64) string {
+	return fmt.Sprintf("footprint %s %d B is below baseline %d B", program, int64(h), int64(base))
 }
 
 func median(vs []float64) int64 {
@@ -176,7 +199,8 @@ func median(vs []float64) int64 {
 	return int64(math.RoundToEven(s[len(s)/2]))
 }
 
-func summarise(cands []Candidate, rounds []round, cases map[[2]string]string) (map[[2]string]*Reading, error) {
+func summarise(cands []Candidate, rounds []round, cases map[[2]string]string) (map[[2]string]*Reading, []string, error) {
+	var warnings []string
 	own := map[string]int{}
 	for _, c := range cands {
 		if c.Name == candidates.OwnName {
@@ -190,7 +214,10 @@ func summarise(cands []Candidate, rounds []round, cases map[[2]string]string) (m
 		base, ok1 := rounds[0].heap["baseline"]
 		h, ok2 := rounds[0].heap[c.Footprint]
 		if !ok1 || !ok2 {
-			return nil, fmt.Errorf("round 1 lacks the footprint of baseline or %s", c.Footprint)
+			return nil, nil, fmt.Errorf("round 1 lacks the footprint of baseline or %s", c.Footprint)
+		}
+		if h < base {
+			warnings = append(warnings, fmt.Sprintf("%s / %s: %s: written as 0 (gearbench -check tells run-to-run noise from wrong footprint programs)", c.Part, c.Name, footprintBelow(c.Footprint, h, base)))
 		}
 		rd.Mem = []int64{int64(max(0, h-base))}
 		o, hasOwn := own[c.Part]
@@ -200,7 +227,7 @@ func summarise(cands []Candidate, rounds []round, cases map[[2]string]string) (m
 		for ri, r := range rounds {
 			s, err := values(r, c.Part, c.Index, -1, ri)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			rd.NS = append(rd.NS, s[0])
 			rd.CPU = append(rd.CPU, s[1])
@@ -210,18 +237,18 @@ func summarise(cands []Candidate, rounds []round, cases map[[2]string]string) (m
 			}
 			it, err := values(r, c.Part, c.Index, c.Index, ri)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			mine, err := values(r, c.Part, o, c.Index, ri)
 			if err != nil {
-				return nil, fmt.Errorf("%w: bench.Part runs %s and the own implementation on the cases %s passes together", err, c.Name, c.Name)
+				return nil, nil, fmt.Errorf("%w: bench.Part runs %s and the own implementation on the cases %s passes together", err, c.Name, c.Name)
 			}
 			rd.Same.NS, rd.Same.CPU, rd.Same.Alloc = append(rd.Same.NS, it[0]), append(rd.Same.CPU, it[1]), append(rd.Same.Alloc, it[2])
 			rd.Same.Own.NS, rd.Same.Own.CPU, rd.Same.Own.Alloc = append(rd.Same.Own.NS, mine[0]), append(rd.Same.Own.CPU, mine[1]), append(rd.Same.Own.Alloc, mine[2])
 		}
 		out[k] = rd
 	}
-	return out, nil
+	return out, warnings, nil
 }
 
 func partlyPassed(cases string) bool {

@@ -28,11 +28,23 @@ func main() {
 	quiet := flag.Float64("quiet", 0, "if above 0: most CPU cores other programs may use; wait for the machine before each round and run a busier round again")
 	name := flag.String("name", "", "the run directory's name under bench/results (default <date>-<commit>)")
 	load := flag.Bool("load", false, "also measure the load readings of the Gear's own implementation (bench/load)")
+	checkOnly := flag.Bool("check", false, "check the named parts without timing: run every candidate and footprint once, report the cases, check that the readings can be written; takes no lock, writes nothing")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage, in a Gear's clone or worktree: gearbench [-rounds 2] [-count 5] [-name run] [-load] <part>...\n       gearbench -write bench/results/<run> [<part>...]")
+		fmt.Fprintln(os.Stderr, "usage, in a Gear's clone or worktree: gearbench [-rounds 2] [-count 5] [-name run] [-load] <part>...\n       gearbench -check <part>...\n       gearbench -write bench/results/<run> [<part>...]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *checkOnly {
+		if _, err := os.Stat("candidates.yaml"); err != nil {
+			fmt.Fprintln(os.Stderr, "gearbench: run it in the root of a Gear's clone or worktree (no candidates.yaml here)")
+			os.Exit(1)
+		}
+		if err := check(flag.Args()); err != nil {
+			fmt.Fprintln(os.Stderr, "gearbench -check:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*rounds, *count, *write, *name, *quiet, *load, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "gearbench:", err)
 		os.Exit(1)
@@ -88,20 +100,22 @@ func run(rounds, count int, write, name string, quiet float64, load bool, parts 
 		return err
 	}
 	var readings map[[2]string]*Reading
+	var warnings []string
 	if len(cands) > 0 {
 		cases, err := correctness(goParts(cands))
 		if err != nil {
 			return err
 		}
-		if readings, err = summarise(cands, rs, cases); err != nil {
+		if readings, warnings, err = summarise(cands, rs, cases); err != nil {
 			return err
 		}
 	}
 	if len(natives) > 0 {
-		nr, err := summariseNative(natives, rs)
+		nr, nw, err := summariseNative(natives, rs)
 		if err != nil {
 			return err
 		}
+		warnings = append(warnings, nw...)
 		if readings == nil {
 			readings = map[[2]string]*Reading{}
 		}
@@ -142,6 +156,9 @@ func run(rounds, count int, write, name string, quiet float64, load bool, parts 
 			fmt.Printf("    on the cases it passes: ns %v cpu %v alloc %v; own ns %v cpu %v alloc %v\n",
 				r.Same.NS, r.Same.CPU, r.Same.Alloc, r.Same.Own.NS, r.Same.Own.CPU, r.Same.Own.Alloc)
 		}
+	}
+	for _, w := range warnings {
+		fmt.Printf("  warning: %s\n", w)
 	}
 	if loaded != nil {
 		fmt.Printf("  load, all units at startup: ns %v mem %v\n", loaded.All.NS, loaded.All.Mem)
@@ -299,16 +316,8 @@ func measure(cands []Candidate, natives []benchlist.Native, parts []string, load
 	defer func() { _ = os.RemoveAll(bin) }()
 	var programs []string
 	if len(cands) > 0 {
-		programs = []string{"baseline"}
-	}
-	for _, c := range cands {
-		if !slices.Contains(programs, c.Footprint) {
-			programs = append(programs, c.Footprint)
-		}
-	}
-	for _, p := range programs {
-		if err := goIn("bench", nil, "build", "-o", filepath.Join(bin, p), "./footprint/"+p).Run(); err != nil {
-			return "", fmt.Errorf("build footprint/%s: %w", p, err)
+		if programs, err = buildFootprints(bin, cands); err != nil {
+			return "", err
 		}
 	}
 	var units []string
@@ -377,17 +386,9 @@ func measure(cands []Candidate, natives []benchlist.Native, parts []string, load
 			footprints = nil
 		}
 		for _, p := range footprints {
-			fp := exec.Command(filepath.Join(bin, p)) //nolint:gosec // runs the Go toolchain and the programs of the repository it is run in, as designed
-			fp.Dir = "bench"
-			fp.Stderr = os.Stderr
-			out, err := fp.Output()
-			if err != nil {
+			if err := runFootprint(w, bin, p); err != nil {
 				_ = f.Close()
-				return "", fmt.Errorf("round %d: footprint %s: %w", r, p, err)
-			}
-			if _, err := fmt.Fprintf(w, "footprint %s %s\n", p, strings.TrimSpace(string(out))); err != nil {
-				_ = f.Close()
-				return "", err
+				return "", fmt.Errorf("round %d: %w", r, err)
 			}
 		}
 		if load {

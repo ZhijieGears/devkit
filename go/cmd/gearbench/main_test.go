@@ -98,7 +98,7 @@ func TestSummariseTakesMediansAndHeapAboveBaseline(t *testing.T) {
 	}
 	r2, _ := parseRound(strings.NewReader(strings.Split(round1, "footprint")[0]))
 	cases, _ := parseCases(strings.NewReader("    compare_test.go:62: CASES\ttwo words\t自己写\t3/3\twrong []\n"))
-	got, err := summarise([]Candidate{{Part: "two words", Name: own, Footprint: "own"}}, []round{r1, r2}, cases)
+	got, _, err := summarise([]Candidate{{Part: "two words", Name: own, Footprint: "own"}}, []round{r1, r2}, cases)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,10 +106,10 @@ func TestSummariseTakesMediansAndHeapAboveBaseline(t *testing.T) {
 	if r.Cases != "3/3" || r.NS[0] != 95 || r.CPU[0] != 98 || r.Alloc[0] != 40 || len(r.Mem) != 1 || r.Mem[0] != 500 {
 		t.Errorf("reading = %+v", r)
 	}
-	if _, err := summarise([]Candidate{{Part: "other", Name: own, Footprint: "own"}}, []round{r1, r2}, cases); err == nil {
+	if _, _, err := summarise([]Candidate{{Part: "other", Name: own, Footprint: "own"}}, []round{r1, r2}, cases); err == nil {
 		t.Error("a candidate missing from the rounds was not reported")
 	}
-	if _, err := summarise([]Candidate{{Part: "two words", Name: own, Footprint: "own"}}, []round{r2, r1}, cases); err == nil || !strings.Contains(err.Error(), "round 1 lacks the footprint") {
+	if _, _, err := summarise([]Candidate{{Part: "two words", Name: own, Footprint: "own"}}, []round{r2, r1}, cases); err == nil || !strings.Contains(err.Error(), "round 1 lacks the footprint") {
 		t.Errorf("a first round without footprints: %v", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestSameCaseReadings(t *testing.T) {
 		t.Fatal(err)
 	}
 	cands := []Candidate{{Part: "p", Index: 0, Name: own, Footprint: "own"}, {Part: "p", Index: 1, Name: "lib", Footprint: "lib"}}
-	got, err := summarise(cands, []round{r, r}, map[[2]string]string{{"p", own}: "3/3", {"p", "lib"}: "2/3"})
+	got, _, err := summarise(cands, []round{r, r}, map[[2]string]string{{"p", own}: "3/3", {"p", "lib"}: "2/3"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,11 +143,11 @@ func TestSameCaseReadings(t *testing.T) {
 		t.Errorf("same = %+v", s)
 	}
 	notNamed, _ := parseRound(strings.NewReader(strings.ReplaceAll(strings.ReplaceAll(sameRound, "c0on1", "c0"), "c1on1", "c1")))
-	if got, err := summarise(cands, []round{notNamed, notNamed}, map[[2]string]string{{"p", "lib"}: "2/3"}); err != nil || got[[2]string{"p", "lib"}].Same != nil {
+	if got, _, err := summarise(cands, []round{notNamed, notNamed}, map[[2]string]string{{"p", "lib"}: "2/3"}); err != nil || got[[2]string{"p", "lib"}].Same != nil {
 		t.Errorf("a candidate not named for the same-case comparison: %v %+v", err, got[[2]string{"p", "lib"}])
 	}
 	missing, _ := parseRound(strings.NewReader(strings.ReplaceAll(sameRound, "c0on1", "c0")))
-	if _, err := summarise(cands, []round{missing, missing}, map[[2]string]string{{"p", "lib"}: "2/3"}); err == nil || !strings.Contains(err.Error(), "c0on1") {
+	if _, _, err := summarise(cands, []round{missing, missing}, map[[2]string]string{{"p", "lib"}: "2/3"}); err == nil || !strings.Contains(err.Error(), "c0on1") {
 		t.Errorf("a missing same-case run of the own implementation: %v", err)
 	}
 	out, err := setReadings([]byte(doc), map[[2]string]*Reading{{"身份证", "lib"}: got[[2]string{"p", "lib"}]})
@@ -226,7 +226,7 @@ func TestNativeReadings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := summariseNative([]benchlist.Native{n}, rounds)
+	got, _, err := summariseNative([]benchlist.Native{n}, rounds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,11 +234,11 @@ func TestNativeReadings(t *testing.T) {
 	if r.Cases != "2/3" || r.NS[0] != 12 || r.NS[1] != 12 || r.CPU[0] != 22 || r.Alloc[1] != 3 || len(r.Mem) != 1 || r.Mem[0] != 4096 {
 		t.Errorf("reading = %+v", r)
 	}
-	if _, err := summariseNative([]benchlist.Native{n}, []round{rounds[1], rounds[0]}); err == nil || !strings.Contains(err.Error(), "round 1 lacks the mem") {
+	if _, _, err := summariseNative([]benchlist.Native{n}, []round{rounds[1], rounds[0]}); err == nil || !strings.Contains(err.Error(), "round 1 lacks the mem") {
 		t.Errorf("a first round without mem: %v", err)
 	}
 	other := benchlist.Native{Part: "two words", Candidate: "other"}
-	if _, err := summariseNative([]benchlist.Native{other}, rounds); err == nil {
+	if _, _, err := summariseNative([]benchlist.Native{other}, rounds); err == nil {
 		t.Error("a native candidate missing from the rounds was not reported")
 	}
 	if err := runNative(io.Discard, benchlist.Native{Part: "p", Candidate: "c", Run: []string{"false"}}, 1, true); err == nil {
