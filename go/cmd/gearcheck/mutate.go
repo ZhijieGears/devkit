@@ -21,7 +21,8 @@ import (
 // (--coverpkg so the root package's case tests cover ops/, --integration to run them per mutant, --exclude-files,
 // JSON output). A run's cost is a go test per mutant whichever tool makes the mutant, so a mutator of our own would
 // add code to keep without making it cheaper. Measured on taxcalc's ops/ (1205 lines, Go 1.27.4, 2 workers, without INVERT_LOGICAL): 280
-// mutants in 177 s, 229 MB at most.
+// mutants in 177 s, 229 MB at most. Two workers, not gremlins' default of one per core: each worker runs the whole
+// suite per mutant, about 1.2 GB per test process in a Gear with data, and gremlins ignores GOFLAGS -p.
 const gremlins = "github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0"
 
 func mutationTargets(changed, tracked []string) []string {
@@ -112,7 +113,7 @@ func mutate(all bool, since string, wait time.Duration) error {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	result := filepath.Join(dir, "result.json")
-	if err := sh(".", "go", "run", gremlins, "unleash", "--integration", "--coverpkg", "./ops/...", "--invert-logical",
+	if err := sh(".", "go", "run", gremlins, "unleash", "--integration", "--workers", "2", "--coverpkg", "./ops/...", "--invert-logical",
 		"--exclude-files", mutationExclusion(targets, tracked), "--output", result, "."); err != nil {
 		return err
 	}

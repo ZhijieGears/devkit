@@ -42,7 +42,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> -mutate [-since <
 ```
 
 - **变异哪些**：Gear 自己的 `ops/` 下的 Go 文件（不含测试），只取 `-since` 那个提交以来改过的（含没提交的）；不给 `-since` 时从这个分支离开 `origin/main` 算，`-all` 是全部。跑完印出 `checked at <提交>`，下次把它交给 `-since`。没有要变异的文件时只印这一行。
-- **怎样跑**：[gremlins](https://github.com/go-gremlins/gremlins) v0.7.0（`go run`，版本钉在 gearcheck 里）：`--coverpkg ./ops/...` 让根包的用例测试算进 `ops/` 的覆盖，`--integration` 每个变异体跑整个模块的测试，加开 `INVERT_LOGICAL`（`&&` ↔ `||`），别的文件用 `--exclude-files` 排除。
+- **怎样跑**：[gremlins](https://github.com/go-gremlins/gremlins) v0.7.0（`go run`，版本钉在 gearcheck 里）：`--coverpkg ./ops/...` 让根包的用例测试算进 `ops/` 的覆盖，`--integration` 每个变异体跑整个模块的测试，加开 `INVERT_LOGICAL`（`&&` ↔ `||`），别的文件用 `--exclude-files` 排除；`--workers 2`：gremlins 默认按核数开 worker、不看 `GOFLAGS` 的 `-p`，每个 worker 每个变异体跑整套测试，带数据的 Gear 一个测试进程约 1.2 GB。
 - **报什么**：存活的变异体（`lived:`）与没有测试走到的（`not covered:`），每个一行：文件、行、列、算子；有就退出码 1。每个要么补一个杀死它的用例，要么在代码旁写明为什么与原代码等价。超时的不算存活。
 - 与 `gearbench` 共用一把锁，量的时候等着。
 - **为什么是 gremlins**：kb知识库 11.08.09 把它定为 Go 的默认；v0.7.0（2026-12-01）有人维护，go-mutesting 的原项目已停、分支没有发布版本；它有这一步要的全部选项与 JSON 输出。一次运行的成本是每个变异体一次 `go test`，用哪个工具造变异体都一样，所以自己写一个变异器只多出要维护的代码、不更省。taxcalc 的 `ops/`（1205 行，Go 1.27.4，2 个 worker）实测：不加 `INVERT_LOGICAL` 时 280 个变异体 177 s，内存最多 229 MB；加上它、只变异其中一个文件（30 个变异体）17 s。
