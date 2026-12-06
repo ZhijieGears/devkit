@@ -212,6 +212,10 @@ func summarise(cands []Candidate, rounds []round, cases map[[2]string]string) (m
 	for _, c := range cands {
 		k := [2]string{c.Part, c.Name}
 		rd := &Reading{Cases: cases[k]}
+		if c.Footprint == "" {
+			out[k] = rd
+			continue
+		}
 		base, ok1 := rounds[0].heap["baseline"]
 		h, ok2 := rounds[0].heap[c.Footprint]
 		if !ok1 || !ok2 {

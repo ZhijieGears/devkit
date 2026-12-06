@@ -245,3 +245,14 @@ func TestNativeReadings(t *testing.T) {
 		t.Error("a failing command was not reported")
 	}
 }
+
+func TestSetReadingsOfAnUntimedCandidateWritesOnlyCases(t *testing.T) {
+	out, err := setReadings([]byte(doc), map[[2]string]*Reading{{"身份证", own}: {Cases: "2/2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(doc, "cases: 1/2, ns: [1, 2], cpu: [1, 2], alloc: [0, 0], mem: [5, 6], chosen", "cases: 2/2, chosen", 1)
+	if string(out) != want {
+		t.Errorf("got\n%s\nwant\n%s", out, want)
+	}
+}

@@ -79,7 +79,9 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 		if r.Cases != "" {
 			fields = append(fields, "cases: "+r.Cases)
 		}
-		fields = append(fields, "ns: "+list(r.NS), "cpu: "+list(r.CPU), "alloc: "+list(r.Alloc), "mem: "+list(r.Mem))
+		if r.NS != nil {
+			fields = append(fields, "ns: "+list(r.NS), "cpu: "+list(r.CPU), "alloc: "+list(r.Alloc), "mem: "+list(r.Mem))
+		}
 		if r.Same != nil {
 			fields = append(fields, fmt.Sprintf("same: {ns: %s, cpu: %s, alloc: %s, own: {ns: %s, cpu: %s, alloc: %s}}",
 				list(r.Same.NS), list(r.Same.CPU), list(r.Same.Alloc), list(r.Same.Own.NS), list(r.Same.Own.CPU), list(r.Same.Own.Alloc)))
@@ -113,11 +115,17 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 
 func writable(doc []byte, cands []Candidate, natives []benchlist.Native) error {
 	dry := map[[2]string]*Reading{}
+	timed := func() *Reading {
+		return &Reading{Cases: "0/0", NS: []int64{0}, CPU: []int64{0}, Alloc: []int64{0}, Mem: []int64{0}}
+	}
 	for _, c := range cands {
-		dry[[2]string{c.Part, c.Name}] = &Reading{}
+		dry[[2]string{c.Part, c.Name}] = timed()
+		if c.Footprint == "" {
+			dry[[2]string{c.Part, c.Name}] = &Reading{Cases: "0/0"}
+		}
 	}
 	for _, n := range natives {
-		dry[[2]string{n.Part, n.Candidate}] = &Reading{}
+		dry[[2]string{n.Part, n.Candidate}] = timed()
 	}
 	if len(dry) == 0 {
 		return nil

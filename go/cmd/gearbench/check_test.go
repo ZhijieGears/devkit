@@ -92,12 +92,39 @@ func TestJudgeCheck(t *testing.T) {
 	}
 }
 
-func TestCheckNamesCandidatesWithoutFootprint(t *testing.T) {
-	err := needFootprints([]Candidate{{Part: "p", Name: "自己写", Footprint: "own"}, {Part: "q", Name: "自己写"}})
-	if err == nil || !strings.Contains(err.Error(), "q / 自己写") || !strings.Contains(err.Error(), "-load") {
-		t.Errorf("got %v, want q / 自己写 named and the parts pointed to -load", err)
+func TestUntimedCandidatesTakeOnlyCases(t *testing.T) {
+	r, err := parseRound(strings.NewReader(belowRound))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := needFootprints([]Candidate{{Part: "p", Name: "a", Footprint: "a"}}); err != nil {
-		t.Errorf("every candidate has a footprint: %v", err)
+	cands := append(slices.Clone(belowCands), Candidate{Part: "p", Index: 2, Name: "slow"})
+	cases := map[[2]string]string{{"p", own}: "3/3", {"p", "lib"}: "2/3", {"p", "slow"}: "20/34"}
+	got, _, err := summarise(cands, []round{r, r}, cases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := got[[2]string{"p", "slow"}]; s == nil || s.Cases != "20/34" || s.NS != nil || s.Mem != nil {
+		t.Errorf("slow = %+v, want only its cases", s)
+	}
+	report, problems := judgeCheck(cands, nil, r, cases)
+	if !slices.Contains(report, "p / slow: cases 20/34, not timed (no footprint program)") || len(problems) != 1 {
+		t.Errorf("report %q, problems %q", report, problems)
+	}
+	ran, _ := parseRound(strings.NewReader(belowRound + "BenchmarkCheck/p/c2-12 	1 	0 ns/op 	10.0 B/value 	20.0 cpu-ns/value 	30.0 ns/value\n"))
+	_, problems = judgeCheck(cands[2:], nil, ran, map[[2]string]string{})
+	want := []string{"p / slow: no CASES line from the correctness test", "p / slow: not timed (no footprint program) but the benchmark ran c2: leave it out of bench.Part"}
+	if !slices.Equal(problems, want) {
+		t.Errorf("problems = %q, want %q", problems, want)
+	}
+}
+
+func TestEveryPartHasACandidateToTime(t *testing.T) {
+	cands := []Candidate{{Part: "p", Name: own, Footprint: "own"}, {Part: "p", Name: "slow"}, {Part: "q", Name: own}, {Part: "r", Name: "lib"}}
+	err := needTimed(cands, []benchlist.Native{{Part: "r", Candidate: "rs"}})
+	if err == nil || !strings.Contains(err.Error(), "native.yaml): q;") || !strings.Contains(err.Error(), "-load") {
+		t.Errorf("got %v, want only q named and pointed to -load", err)
+	}
+	if err := needTimed(cands[:2], nil); err != nil {
+		t.Errorf("p has a timed candidate: %v", err)
 	}
 }

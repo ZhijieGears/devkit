@@ -27,7 +27,7 @@ func check(parts []string) error {
 		return err
 	}
 	cands, natives := listed.Go, listed.Native
-	if err := needFootprints(cands); err != nil {
+	if err := needTimed(cands, natives); err != nil {
 		return err
 	}
 	doc, err := os.ReadFile("candidates.yaml")
@@ -93,7 +93,15 @@ func judgeCheck(cands []Candidate, natives []benchlist.Native, rd round, cases m
 		if !ok {
 			problems = append(problems, name+": no CASES line from the correctness test")
 		}
-		if rd.samples[sampleKey(c.Part, c.Index, -1)] == nil {
+		ran := rd.samples[sampleKey(c.Part, c.Index, -1)] != nil
+		if c.Footprint == "" {
+			report = append(report, fmt.Sprintf("%s: cases %s, not timed (no footprint program)", name, cs))
+			if ran {
+				problems = append(problems, fmt.Sprintf("%s: not timed (no footprint program) but the benchmark ran c%d: leave it out of bench.Part", name, c.Index))
+			}
+			continue
+		}
+		if !ran {
 			problems = append(problems, fmt.Sprintf("%s: the benchmark did not run c%d", name, c.Index))
 		}
 		h, spread := medianSpread(rd.heaps[c.Footprint])
@@ -136,17 +144,25 @@ func medianSpread(vs []float64) (int64, int64) {
 	return median(vs), int64(slices.Max(vs) - slices.Min(vs))
 }
 
-// needFootprints refuses candidates that bench/list gives no footprint program: their parts are not timed (one
-// candidate passing fit, launchpad docs/platform/gears.md section 2.3) and take only load readings.
-func needFootprints(cands []Candidate) error {
-	var none []string
+// needTimed refuses parts with no candidate to time: a Go candidate that bench/list gives no footprint program is not
+// timed (it failed fit, launchpad docs/platform/gears.md section 2.3) and takes only its cases, and a part decided by fit
+// takes only load readings.
+func needTimed(cands []Candidate, natives []benchlist.Native) error {
+	timed := map[string]bool{}
+	for _, n := range natives {
+		timed[n.Part] = true
+	}
 	for _, c := range cands {
-		if c.Footprint == "" {
-			none = append(none, c.Part+" / "+c.Name)
+		timed[c.Part] = timed[c.Part] || c.Footprint != ""
+	}
+	var none []string
+	for _, p := range goParts(cands) {
+		if !timed[p] {
+			none = append(none, p)
 		}
 	}
 	if len(none) > 0 {
-		return fmt.Errorf("no footprint program in bench/list, so these cannot be timed: %s; a part decided by fit is not timed and takes only load readings (gearbench -load)", strings.Join(none, ", "))
+		return fmt.Errorf("no candidate to time in these parts (none has a footprint program in bench/list or a line in bench/native.yaml): %s; a part decided by fit is not timed and takes only load readings (gearbench -load)", strings.Join(none, ", "))
 	}
 	return nil
 }
@@ -154,7 +170,7 @@ func needFootprints(cands []Candidate) error {
 func buildFootprints(bin string, cands []Candidate) ([]string, error) {
 	programs := []string{"baseline"}
 	for _, c := range cands {
-		if !slices.Contains(programs, c.Footprint) {
+		if c.Footprint != "" && !slices.Contains(programs, c.Footprint) {
 			programs = append(programs, c.Footprint)
 		}
 	}
