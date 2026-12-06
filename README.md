@@ -90,7 +90,7 @@ functions:
 | `data` | 这一部分读的 gear.yaml 数据表：`data` 的包按名字归成表（`<表>-country-<国家>`、`<表>-lang-<语言>` 与 `<表>-common` 是同一张表，别的包名自成一张），`provided` 的每一项是一张表。每张表至少有一个部分写它，写的表都要在 gear.yaml 里；launchpad 的总览由此算出每个部分覆盖的国家与语言 |
 | `data_sources` | 按国家或语言拆开的数据：每个国家（ISO 3166-1 两位）或语言（BCP 47）一条或几条来源 |
 | 读数 | `cases`、`ns`、`cpu`、`alloc`、`mem`、`gpu`、`vram`、`same` 与顶层的 `load` 由 gearbench 写（下面的 gearbench）：耗时至少两轮、轮数相同，`mem` 一轮；有读数就要有 `cases` |
-| `chosen`、`why` | 已发布的部分正好一个 `chosen`，它要有读数；其余每一行都写 `why`：没选的理由，没测的写明显落后的理由。还在比的部分里没测的候选只要 `name`、`project` 与 `lang`；已发布的部分每个不是 `own` 的候选（测过的与没测的一样）都要 `version` 与 `license`：项目从没发布过版本的 `version` 写 `none`，没有许可证的 `license` 写 `none` |
+| `chosen`、`why` | 已发布的部分正好一个 `chosen`，它要有读数；只有部分里没有一个候选有读数或 `measured` 角色（没有可比的，例如只有自己写的）时，`chosen` 的那一行可以没有读数，但要在 `note` 或 `why` 里写明（“没有可比的候选，不测”）；其余每一行都写 `why`：没选的理由，没测的写明显落后的理由。还在比的部分里没测的候选只要 `name`、`project` 与 `lang`；已发布的部分每个不是 `own` 的候选（测过的与没测的一样）都要 `version` 与 `license`：项目从没发布过版本的 `version` 写 `none`，没有许可证的 `license` 写 `none` |
 
 已发布的部分，gearcheck 报出缺的每一项（`search` 或 `strong`、每个候选的 `version`、`license` 与 `fit`，起了作用的候选的 `roles`、没起作用的候选的 `why`、`reference` 或 `no_reference`、`rewrite`、`delivery`）。查不出来的留给审查：五类找得全不全（由不知道名单的子代理核对，launchpad `gears/CLAUDE.md`）、按国家或语言拆开的部分有没有写 `data_sources` 与 `coverage`。
 

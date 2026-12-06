@@ -327,11 +327,11 @@ func (r Rounds) empty() bool {
 	return len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0
 }
 
-func (c Candidate) measurementProblem(released bool) string {
+func (c Candidate) measurementProblem(released, nothingMeasured bool) string {
 	r := c.Rounds
 	if r.empty() {
-		if c.Chosen && released {
-			return "chosen without readings"
+		if c.Chosen && released && (!nothingMeasured || (c.Note == "" && c.Why == "")) {
+			return "chosen without readings (with no candidate measured in the part, its note says why, e.g. 没有可比的候选，不测)"
 		}
 		return ""
 	}
@@ -438,6 +438,9 @@ func (p Part) problems() []string {
 		}
 	}
 	chosen := 0
+	nothingMeasured := !slices.ContainsFunc(p.Candidates, func(c Candidate) bool {
+		return !c.empty() || slices.Contains(c.Roles, "measured")
+	})
 	for _, c := range p.Candidates {
 		n := c.ListedName()
 		if c.Chosen {
@@ -477,7 +480,7 @@ func (p Part) problems() []string {
 		if !c.Chosen && c.Why == "" && released {
 			add("%q not chosen without a why (for a candidate not measured, the reason it is clearly behind)", n)
 		}
-		if m := c.measurementProblem(released); m != "" {
+		if m := c.measurementProblem(released, nothingMeasured); m != "" {
 			add("%q %s", n, m)
 		}
 		if m := c.sameProblem(); m != "" {

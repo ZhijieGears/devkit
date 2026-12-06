@@ -392,3 +392,42 @@ functions:
 		t.Errorf("a provided table with a rewrite: %q", errs)
 	}
 }
+
+const ownOnly = `lang: go
+functions:
+  读取:
+  - part: 读取
+    status: 已发布
+    search:
+      standard: none
+      complete: none
+      used: none
+      best: {go: none, rust: none, c_cpp: none, python: none, java: none, javascript: none}
+      new: none
+      sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]
+    rewrite: {condition: none, why: 没有别的实现}
+    candidates:
+    - {own: true, lang: go, cases: 3/3, chosen: true, note: 没有可比的候选，不测}
+`
+
+func TestOwnOnlyPartIsNotMeasured(t *testing.T) {
+	if errs, inc := incomplete(t, ownOnly); len(errs) != 0 || len(inc) != 0 {
+		t.Fatalf("a released part with nothing to compare: errors %q, incomplete %q", errs, inc)
+	}
+	withWhy := strings.Replace(ownOnly, "note: 没有可比的候选，不测", "why: 没有可比的候选，不测", 1)
+	if errs, inc := incomplete(t, withWhy); len(errs) != 0 || len(inc) != 0 {
+		t.Errorf("the reason as why: errors %q, incomplete %q", errs, inc)
+	}
+	silent := strings.Replace(ownOnly, ", note: 没有可比的候选，不测", "", 1)
+	if errs := strings.Join(read(t, silent, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
+		t.Errorf("nothing to compare but no note saying so: %q", errs)
+	}
+	lib := "    - {name: lib, project: https://example.com/lib, version: 1.0.0, lang: go, license: MIT, roles: [measured], cases: 3/3, ns: [30, 31], cpu: [30, 31], alloc: [1, 1], mem: [9], why: 慢}\n"
+	if errs := strings.Join(read(t, ownOnly+lib, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
+		t.Errorf("a measured candidate beside an unmeasured chosen one: %q", errs)
+	}
+	roleOnly := "    - {name: lib, project: https://example.com/lib, lang: go, roles: [measured], why: 慢}\n"
+	if errs := strings.Join(read(t, ownOnly+roleOnly, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
+		t.Errorf("a candidate with the role measured beside an unmeasured chosen one: %q", errs)
+	}
+}
