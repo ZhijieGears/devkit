@@ -56,6 +56,33 @@ func TestSetReadingsNeedsTheEntry(t *testing.T) {
 	}
 }
 
+func TestWritableBeforeMeasuring(t *testing.T) {
+	block := doc + `    - part: block style
+      candidates:
+        - own: true
+          lang: go
+        - name: blk
+          lang: go
+`
+	cands := []Candidate{{Part: "身份证", Name: own}, {Part: "身份证", Name: "lib"}, {Part: "two words", Name: own}, {Part: "block style", Name: own}, {Part: "block style", Name: "blk"}}
+	natives := []benchlist.Native{{Part: "身份证", Candidate: "lib@wasm"}}
+	err := writable([]byte(block), cands, natives)
+	if err == nil {
+		t.Fatal("block-style rows taken as writable")
+	}
+	for _, want := range []string{"block style / 自己写", "block style / blk", "one-line flow mapping"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q does not name %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "身份证") || strings.Contains(err.Error(), "two words") {
+		t.Errorf("%q names writable rows", err)
+	}
+	if err := writable([]byte(doc), cands[:3], natives); err != nil {
+		t.Errorf("one-line rows: %v", err)
+	}
+}
+
 const round1 = `# commit abc; 2026-12-04T00:00:00Z
 BenchmarkCheck/two_words/c0-12   	 1000	 0 ns/op	 40.00 B/value	 2.000 allocs/value	 99.00 cpu-ns/value	 100.0 ns/value
 BenchmarkCheck/two_words/c0-12   	 1000	 0 ns/op	 40.00 B/value	 2.000 allocs/value	 97.00 cpu-ns/value	 90.0 ns/value

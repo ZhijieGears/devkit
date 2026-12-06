@@ -60,7 +60,13 @@ func run(rounds, count int, write, name string, quiet float64, load bool, parts 
 		if rounds < 2 {
 			return errors.New("at least two rounds")
 		}
-		var err error
+		doc, err := os.ReadFile("candidates.yaml")
+		if err != nil {
+			return err
+		}
+		if err := writable(doc, cands, natives); err != nil {
+			return err
+		}
 		if dir, err = measure(cands, natives, parts, load, rounds, count, name, quiet); err != nil {
 			return err
 		}

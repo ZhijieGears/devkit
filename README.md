@@ -90,7 +90,7 @@ functions:
 | `data` | 这一部分读的 gear.yaml 数据表：`data` 的包按名字归成表（`<表>-country-<国家>`、`<表>-lang-<语言>` 与 `<表>-common` 是同一张表，别的包名自成一张），`provided` 的每一项是一张表。每张表至少有一个部分写它，写的表都要在 gear.yaml 里；launchpad 的总览由此算出每个部分覆盖的国家与语言 |
 | `data_sources` | 按国家或语言拆开的数据：每个国家（ISO 3166-1 两位）或语言（BCP 47）一条或几条来源 |
 | 读数 | `cases`、`ns`、`cpu`、`alloc`、`mem`、`gpu`、`vram`、`same` 与顶层的 `load` 由 gearbench 写（下面的 gearbench）：耗时至少两轮、轮数相同，`mem` 一轮；有读数就要有 `cases` |
-| `chosen`、`why` | 已发布的部分正好一个 `chosen`，它要有读数；其余每一行都写 `why`：没选的理由，没测的写明显落后的理由。还在比的部分里没测的候选只要 `name`、`project` 与 `lang`；已发布的部分每个候选都要 `version` 与 `license` |
+| `chosen`、`why` | 已发布的部分正好一个 `chosen`，它要有读数；其余每一行都写 `why`：没选的理由，没测的写明显落后的理由。还在比的部分里没测的候选只要 `name`、`project` 与 `lang`；已发布的部分每个不是 `own` 的候选（测过的与没测的一样）都要 `version` 与 `license`：项目从没发布过版本的 `version` 写 `none`，没有许可证的 `license` 写 `none` |
 
 已发布的部分，gearcheck 报出缺的每一项（`search` 或 `strong`、每个候选的 `version`、`license` 与 `fit`，起了作用的候选的 `roles`、没起作用的候选的 `why`、`reference` 或 `no_reference`、`rewrite`、`delivery`）。查不出来的留给审查：五类找得全不全（由不知道名单的子代理核对，launchpad `gears/CLAUDE.md`）、按国家或语言拆开的部分有没有写 `data_sources` 与 `coverage`。
 
@@ -121,7 +121,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -write bench/resu
 - **电源模式**：开始时记下原来的模式、切到 performance，结束时（包括被 Ctrl-C 或 SIGTERM 停下）切回去；没有 `powerprofilesctl` 的机器不切。
 - **轮次**：默认两轮（`-rounds`），每轮每个候选跑 5 次取中位数（`-count`）；每轮的原始输出写在 `bench/results/<日期>-<提交>/round-N.txt`（`-name` 改名），开头记电源模式、Go 版本、CPU、内核、提交与时间。
 - **常驻内存只在第一轮量**：每个候选一个程序、跑 100 遍才量一次，轮与轮之间读数只差 0.1–4%（例如 8596992 与 8594400 B），再量一轮不多给信息；耗时与 CPU 时间照样每轮量，几轮之间的差就是波动。
-- **先核对再量**：开始前跑 `bench/list`、读 `bench/native.yaml`，要量的候选在 `candidates.yaml` 里缺条目、或同一个条目两处都列了，就报出全部、不开始（与 gearcheck 的核对是同一个）。
+- **先核对再量**：开始前跑 `bench/list`、读 `bench/native.yaml`，要量的候选在 `candidates.yaml` 里缺条目、或同一个条目两处都列了，就报出全部、不开始（与 gearcheck 的核对是同一个）。还要确认每个要量的候选（自己写的、Go 的与原生的）在它的部分下有一行单行的流式映射（`- {name: …, …}`），写回只认这种行：用写回的同一段匹配空跑一遍，写不进去的全部报出、不开始。
 - **别的语言的候选按原生方式量**（2.3 节的第一步）：`bench/native.yaml` 列出每个这样的候选与跑它的命令，命令把它自己的基准工具（criterion、pyperf、C 的计时程序）的结果转成下面的行格式。版本要钉住：Rust 用 `Cargo.lock`，Python 在命令里写 `uv run --no-project --with <包>==<版本>`，Node.js 用 `package.json` 与 `package-lock.json`（`npm ci` 安装）。每轮在 Go 的候选之后各跑一次命令（样本由命令自己取，`-count` 只传给它参考），与 Go 的候选同样两轮、同一次运行、同一份原始输出；读数写进它在 `candidates.yaml` 里的条目。
 - **同样的用例上比**：只给还在竞争的候选比——在 `bench.Part` 的候选上写 `Same: true`；已经因为别的原因出局的（要 cgo 而不允许、缺功能）不写，多量也不多给信息。写了的候选有的用例过、有的不过时，它与 `自己写` 的实现还在它通过的那些用例上各量一次，读数记在这个候选的 `same: {ns, cpu, alloc, own: {ns, cpu, alloc}}`（`own` 是自己写的在这些用例上的读数）；不再为此另立一个部分。哪些候选有 `same` 由那次测量里有没有这两组读数决定，候选的名单只写在 `bench/` 的代码里。这只在 Go 的对比程序里做：别的语言的候选要比时，比它的交付形态（`<名字>@wasm` 这类，经 `bench/list`）。
 - **加载的读数**（`-load`；launchpad `docs/platform/gears.md` 2.3 节）：每轮里，`bench/load all` 与每个单位的 `bench/load unit <单位>` 各跑 `-count` 次，每次一个新进程，取中位数；只在启动时加载的方式下量。写成 `candidates.yaml` 顶层的 `load:`：`all: {ns, mem}` 是装上的全部单位在启动时一起加载，`units:` 每个单位一行 `{unit, ns, cpu, mem}`。每次整块重写，文件其余部分不变；没有这一块时加在 `functions:` 前面。只在比加载的性能、或加载的代码改了时量。

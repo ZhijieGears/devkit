@@ -11,6 +11,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/ZhijieGears/devkit/go/candidates"
+	"github.com/ZhijieGears/devkit/go/internal/benchlist"
 )
 
 var (
@@ -99,7 +100,8 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 		}
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("candidates.yaml has no entry for %s: add it (name, project, version, lang, license) first", strings.Join(missing, ", "))
+		slices.Sort(missing)
+		return nil, fmt.Errorf("candidates.yaml has no entry for %s that gearbench can write to: under its part each candidate's row must be a one-line flow mapping (- {name: …, project: …, version: …, lang: …, license: …}); add or rewrite it first", strings.Join(missing, ", "))
 	}
 	out := []byte(strings.Join(lines, "\n"))
 	var check any
@@ -107,6 +109,21 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 		return nil, fmt.Errorf("candidates.yaml no longer parses after writing the readings: %w", err)
 	}
 	return out, nil
+}
+
+func writable(doc []byte, cands []Candidate, natives []benchlist.Native) error {
+	dry := map[[2]string]*Reading{}
+	for _, c := range cands {
+		dry[[2]string{c.Part, c.Name}] = &Reading{}
+	}
+	for _, n := range natives {
+		dry[[2]string{n.Part, n.Candidate}] = &Reading{}
+	}
+	if len(dry) == 0 {
+		return nil
+	}
+	_, err := setReadings(doc, dry)
+	return err
 }
 
 func setLoad(doc []byte, l *candidates.Load) ([]byte, error) {
