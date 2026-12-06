@@ -111,7 +111,7 @@ func standard(pkg string) bool {
 
 func ownPackage(pkg, module string) bool { return pkg == module || strings.HasPrefix(pkg, module+"/") }
 
-func judgeInit(allocs []initAlloc, module string, c contractShape, shared, gear []exemption) []string {
+func judgeInit(allocs []initAlloc, module string, gens map[string]contractShape, shared, gear []exemption) []string {
 	exempt := map[string]exemption{}
 	for _, e := range slices.Concat(shared, gear) {
 		exempt[e.pkg] = e
@@ -119,14 +119,19 @@ func judgeInit(allocs []initAlloc, module string, c contractShape, shared, gear 
 	used := map[string]bool{}
 	var out []string
 	for _, a := range allocs {
+		c, gen := gens[a.pkg]
 		switch {
 		case ownPackage(a.pkg, module):
 			limit := int64(initLimit)
-			if a.pkg == module+"/gen" {
-				limit += int64(c.operations)*initPerOperation + int64(c.patterns)*initPerPattern
+			if gen {
+				limit = c.limit()
 			}
 			if a.bytes > limit {
 				out = append(out, fmt.Sprintf("%s allocates %d B in %d allocs at init, above its limit of %d B: build it in a load unit instead (launchpad docs/platform/performance.md section 2)", a.pkg, a.bytes, a.allocs, limit))
+			}
+		case gen:
+			if a.bytes > c.limit() {
+				out = append(out, fmt.Sprintf("%s allocates %d B in %d allocs at init, above the %d B its Gear's contract allows (%d operations, %d patterns): build it in a load unit instead (launchpad docs/platform/performance.md section 2)", a.pkg, a.bytes, a.allocs, c.limit(), c.operations, c.patterns))
 			}
 		case standard(a.pkg) || a.bytes <= initLimit:
 		default:
@@ -153,6 +158,43 @@ func judgeInit(allocs []initAlloc, module string, c contractShape, shared, gear 
 
 type contractShape struct {
 	operations, patterns int
+}
+
+func (c contractShape) limit() int64 {
+	return initLimit + int64(c.operations)*initPerOperation + int64(c.patterns)*initPerPattern
+}
+
+func neededGens(manifest []byte, moduleDir func(module string) (string, bool)) (map[string]contractShape, error) {
+	var m struct {
+		Needs []struct {
+			Gear  string `yaml:"gear"`
+			Major int    `yaml:"major"`
+		} `yaml:"needs"`
+	}
+	if err := yaml.Load(manifest, &m); err != nil {
+		return nil, fmt.Errorf("gear.yaml: %w", err)
+	}
+	out := map[string]contractShape{}
+	for _, n := range m.Needs {
+		module := "github.com/ZhijieGears/" + n.Gear
+		if n.Major >= 2 {
+			module += fmt.Sprintf("/v%d", n.Major)
+		}
+		dir, ok := moduleDir(module)
+		if !ok {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "contract", "openapi.yaml")) //nolint:gosec // reads a needed Gear's contract in the module cache, as designed
+		if err != nil {
+			return nil, fmt.Errorf("the contract of %s, which gear.yaml needs: %w", module, err)
+		}
+		c, err := shape(b)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", module, err)
+		}
+		out[module+"/gen"] = c
+	}
+	return out, nil
 }
 
 func (c *contractShape) walk(n *yaml.Node, patterns map[string]bool) {
@@ -265,7 +307,19 @@ func initAllocations() error {
 	if len(allocs) == 0 {
 		return failure(cmds[0] + " version printed no GODEBUG=inittrace=1 lines")
 	}
-	problems := judgeInit(allocs, module, c, shared, gear)
+	gens := map[string]contractShape{}
+	if b, err := os.ReadFile("gear.yaml"); err == nil {
+		if gens, err = neededGens(b, func(m string) (string, bool) {
+			d, err := out(".", "go", "list", "-m", "-f", "{{.Dir}}", m)
+			return d, err == nil && d != ""
+		}); err != nil {
+			return failure(err.Error())
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	gens[module+"/gen"] = c
+	problems := judgeInit(allocs, module, gens, shared, gear)
 	for _, p := range problems {
 		fmt.Println(p)
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,11 +20,13 @@ init example.com/small @0.2 ms, 0 ms clock, 256 bytes, 2 allocs
 init example.com/gear/gen @1.3 ms, 0 ms clock, 2048 bytes, 14 allocs
 init example.com/gear/ops @2.1 ms, 0.57 ms clock, 298936 bytes, 1558 allocs
 init example.com/gear/data @2.1 ms, 0 ms clock, 200 bytes, 1 allocs
+init github.com/ZhijieGears/other/v3/gen @2.2 ms, 0 ms clock, 8640 bytes, 60 allocs
+init github.com/ZhijieGears/other/v3/ops @2.2 ms, 0 ms clock, 100 bytes, 1 allocs
 `
 
 func TestJudgeInit(t *testing.T) {
 	allocs, err := parseInitTrace(strings.NewReader(trace))
-	if err != nil || len(allocs) != 9 {
+	if err != nil || len(allocs) != 11 {
 		t.Fatalf("%v %v", allocs, err)
 	}
 	shared, err := parseExemptions("shared", strings.NewReader("# c\nexample.com/shared 4KiB ogen\nexample.com/unused 1KiB other Gears\n"))
@@ -34,7 +37,9 @@ func TestJudgeInit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := judgeInit(allocs, "example.com/gear", contractShape{operations: 6}, shared, gear)
+	own := map[string]contractShape{"example.com/gear/gen": {operations: 6}}
+	other := contractShape{operations: 17, patterns: 1}
+	got := judgeInit(allocs, "example.com/gear", gens(own, "github.com/ZhijieGears/other/v3/gen", other), shared, gear)
 	want := []string{
 		"example.com/lib allocates 4096 B in 9 allocs at init, above 256 B: replace it, or give the reason in init-allocations.txt",
 		"example.com/big allocates 90000 B at init, more than the 65536 B its exemption allows: review the reason again",
@@ -45,8 +50,53 @@ func TestJudgeInit(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%s", strings.Join(got, "\n"))
 	}
-	if got := judgeInit(allocs, "example.com/gear", contractShape{operations: 3}, shared, gear); !slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "example.com/gear/gen allocates 2048 B") }) {
+	if got := judgeInit(allocs, "example.com/gear", gens(map[string]contractShape{"example.com/gear/gen": {operations: 3}}, "github.com/ZhijieGears/other/v3/gen", other), shared, gear); !slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "example.com/gear/gen allocates 2048 B") }) {
 		t.Errorf("gen above 256 B + 3 × 512 B passed: %v", got)
+	}
+	got = judgeInit(allocs, "example.com/gear", gens(own, "github.com/ZhijieGears/other/v3/gen", contractShape{operations: 16}), shared, gear)
+	if want := "github.com/ZhijieGears/other/v3/gen allocates 8640 B in 60 allocs at init, above the 8448 B its Gear's contract allows (16 operations, 0 patterns): build it in a load unit instead (launchpad docs/platform/performance.md section 2)"; !slices.Contains(got, want) {
+		t.Errorf("a needed Gear's gen above its own contract's allowance passed:\n%s", strings.Join(got, "\n"))
+	}
+	got = judgeInit(allocs, "example.com/gear", own, shared, gear)
+	if !slices.ContainsFunc(got, func(s string) bool {
+		return strings.HasPrefix(s, "github.com/ZhijieGears/other/v3/gen allocates 8640 B in 60 allocs at init, above 256 B")
+	}) {
+		t.Errorf("the gen of a Gear not in needs got an allowance: %v", got)
+	}
+}
+
+func gens(m map[string]contractShape, pkg string, c contractShape) map[string]contractShape {
+	out := maps.Clone(m)
+	out[pkg] = c
+	return out
+}
+
+func TestNeededGens(t *testing.T) {
+	dirs := map[string]string{}
+	for module, doc := range map[string]string{
+		"github.com/ZhijieGears/other/v3": "paths:\n  /a: {post: {}}\n  /b: {post: {}}\ncomponents: {schemas: {A: {type: string, pattern: '^[A-Z]{2}$'}}}\n",
+		"github.com/ZhijieGears/first":    "paths:\n  /a: {post: {}}\n",
+	} {
+		dir := filepath.Join(t.TempDir(), "contract")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "openapi.yaml"), []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		dirs[module] = filepath.Dir(dir)
+	}
+	manifest := []byte("name: g\nneeds:\n  - {gear: other, major: 3}\n  - {gear: first, major: 1}\n  - {gear: remote, major: 2}\n")
+	got, err := neededGens(manifest, func(module string) (string, bool) { d, ok := dirs[module]; return d, ok })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]contractShape{
+		"github.com/ZhijieGears/other/v3/gen": {operations: 2, patterns: 1},
+		"github.com/ZhijieGears/first/gen":    {operations: 1},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

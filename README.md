@@ -38,6 +38,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 
 - **上限**：每个包 256 B；Gear 自己的 `gen/` 另加每个操作 512 B、契约里每个不同的 `pattern` 8 KiB。怎样定的（Go 1.27.4 实测）：`errors.New` 一个常量不分配（静态），包级的 `regexp.MustCompile(`\s`)` 最小也要 808 B、11 次，一个只有一项的 map 字面量约 340 B，所以 256 B 只留得下零头，建任何表、编译任何正则都超；ogen v1.27.0 生成的 `gen/` 在初始化时为每个操作建一个允许的头的 map（约 340 B），并编译契约里的每个 `pattern`（`^[A-Z]{2}$` 约 2.9 KiB，`^#[0-9A-Fa-f]{6}$` 约 4.5 KiB），没有推迟的选项（它的 `gen/_template/globals.tmpl`）：fuzzymatch 6 个操作 2048 B，identifier 17 个操作加一个 pattern 8656 B，barcode 2 个操作加一个 pattern 5536 B。
 - **Gear 自己的包**（模块路径下的，含 `gen/`）超了就报错，不能豁免：把它建的东西放进加载单位。
+- **`needs` 带进来的 Gear**（gear.yaml 的 `needs: [{gear, major}]`，模块 `github.com/ZhijieGears/<gear>`，主版本 2 起加 `/v<major>`）：它的 `gen` 包有同样的额度，按那个 Gear 自己的契约算（模块缓存里它的 `contract/openapi.yaml`，`go list -m` 找到的目录），超了报错、不能豁免；只链接进来的才算（`go.mod` 里没有它的，按网络调用，跳过）。它的别的包照“别的包”处理。
 - **别的包**（标准库不查）超过 256 B 的要有豁免：每个 Go 的 Gear 都带的（ogen 的运行时包与它们的依赖）列在 devkit 的 [`init-allocations.txt`](go/cmd/gearcheck/init-allocations.txt)，Gear 自己的依赖列在 Gear 根上的 `init-allocations.txt`。一行一个：包、最多允许分配多少（`512B`、`64KiB`、`2MiB`）、理由；`#` 开头是注释。超过它那一行的上限就报错，要重新核对理由；Gear 的文件里不再需要的行（包不再超、或不再链接）也报出来删掉。改这两个文件是改检查的豁免，先问维护者。
 - 契约还没有操作时骨架拒绝启动，这一步跳过。
 
