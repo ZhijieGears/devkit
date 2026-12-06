@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -269,6 +270,8 @@ func values(r round, part string, i, on, ri int) ([3]int64, error) {
 	return [3]int64{median(s["ns/value"]), median(s["cpu-ns/value"]), median(s["B/value"])}, nil
 }
 
+// summariseLoad takes the load readings of the first round: they are measured in one round (launchpad
+// docs/platform/gears.md section 2.3).
 func summariseLoad(rounds []round) (*candidates.Load, error) {
 	if len(rounds[0].load) == 0 {
 		return nil, nil
@@ -284,22 +287,21 @@ func summariseLoad(rounds []round) (*candidates.Load, error) {
 	for _, u := range units {
 		l.Units = append(l.Units, candidates.UnitLoad{Unit: u})
 	}
-	for ri, r := range rounds {
-		all := r.load[allUnits]
-		if all == nil {
-			return nil, fmt.Errorf("round %d has no load-all reading", ri+1)
+	r := rounds[0]
+	all := r.load[allUnits]
+	if all == nil {
+		return nil, errors.New("round 1 has no load-all reading")
+	}
+	l.All.NS = []int64{median(all["ns"])}
+	l.All.Mem = []int64{median(all["mem"])}
+	for i, u := range units {
+		s := r.load[u]
+		if s == nil {
+			return nil, fmt.Errorf("round 1 has no load reading of unit %s", u)
 		}
-		l.All.NS = append(l.All.NS, median(all["ns"]))
-		l.All.Mem = append(l.All.Mem, median(all["mem"]))
-		for i, u := range units {
-			s := r.load[u]
-			if s == nil {
-				return nil, fmt.Errorf("round %d has no load reading of unit %s", ri+1, u)
-			}
-			l.Units[i].NS = append(l.Units[i].NS, median(s["ns"]))
-			l.Units[i].CPU = append(l.Units[i].CPU, median(s["cpu"]))
-			l.Units[i].Mem = append(l.Units[i].Mem, median(s["mem"]))
-		}
+		l.Units[i].NS = []int64{median(s["ns"])}
+		l.Units[i].CPU = []int64{median(s["cpu"])}
+		l.Units[i].Mem = []int64{median(s["mem"])}
 	}
 	return l, nil
 }

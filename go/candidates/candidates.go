@@ -16,7 +16,12 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-var Statuses = []string{"未开始", "进行中", "已发布"}
+// Statuses of a part (launchpad docs/platform/gears.md section 2.3): 已选定 is merged into main, 已发布 in a version
+// with a successful Release. Both are decided, and their records are checked in full.
+var Statuses = []string{"未开始", "进行中", "已选定", "已发布"}
+
+// Decided tells whether the part's choice is merged into main (已选定) or released (已发布).
+func (p Part) Decided() bool { return p.Status == "已选定" || p.Status == "已发布" }
 
 var langs = []string{"go", "python", "rust"}
 
@@ -26,6 +31,9 @@ type File struct {
 	Lang      string            `yaml:"lang" json:"lang"`
 	Load      *Load             `yaml:"load,omitempty" json:"load,omitempty"`
 	Functions map[string][]Part `yaml:"functions" json:"functions"`
+
+	// benchLoad: the Gear has bench/load, which measures its load units (devkit's bench.Load).
+	benchLoad bool
 }
 
 // Load holds the load readings of the Gear's own implementation (launchpad docs/platform/gears.md section 2.3):
@@ -170,6 +178,7 @@ type Candidate struct {
 	Rounds  `yaml:",inline" json:",inline"`
 	Same    *Same    `yaml:"same,omitempty" json:"same,omitempty"`
 	Chosen  bool     `yaml:"chosen,omitempty" json:"chosen,omitempty"`
+	Out     string   `yaml:"out,omitempty" json:"out,omitempty"`
 	Why     string   `yaml:"why,omitempty" json:"why,omitempty"`
 	Uses    []string `yaml:"uses,omitempty" json:"uses,omitempty"`
 	Note    string   `yaml:"note,omitempty" json:"note,omitempty"`
@@ -182,6 +191,13 @@ const OwnName = "自己写"
 var Roles = []string{"measured", "reference", "blueprint"}
 
 var LicenseUses = []string{"project", "blueprint", "none"}
+
+// Outs say why a candidate that is not chosen lost (launchpad docs/platform/gears.md section 2.3): slower on the
+// readings or clearly behind in speed, or one of the hard flaws that keep a candidate passing every case out of fit.
+// Its behaviour is not one of them: a candidate dropped for its behaviour gets a case it fails.
+var Outs = []string{"slower", "license", "deploy", "maintenance", "vulns"}
+
+var hardFlaws = []string{"license", "deploy", "maintenance", "vulns"}
 
 // Fit is the five fit items of section 2.3 for a library candidate, measured or not. Function scope is also the
 // candidate's cases.
@@ -248,7 +264,8 @@ func (c Candidate) ListedName() string {
 	return n
 }
 
-func (c Candidate) Measured() bool { return c.Cases != "" || !c.empty() }
+// Measured tells whether the candidate has readings, that is, was timed; cases alone come from running it for fit.
+func (c Candidate) Measured() bool { return !c.empty() }
 
 type Same struct {
 	NS    []int64 `yaml:"ns" json:"ns"`
@@ -296,8 +313,8 @@ func (c Candidate) sameProblem() string {
 func (l *Load) problems() []string {
 	var out []string
 	n := len(l.All.NS)
-	if !sameRounds(l.All.NS, l.All.Mem) {
-		out = append(out, "load: all needs ns and mem from the same two or more rounds")
+	if !loadRounds(l.All.NS, l.All.Mem) {
+		out = append(out, "load: all needs ns and mem from the same rounds (one or more)")
 	}
 	seen := map[string]bool{}
 	for _, u := range l.Units {
@@ -306,12 +323,22 @@ func (l *Load) problems() []string {
 			out = append(out, "load: a unit without its name")
 		case seen[u.Unit]:
 			out = append(out, fmt.Sprintf("load: unit %q twice", u.Unit))
-		case !sameRounds(u.NS, u.CPU, u.Mem) || len(u.NS) != n:
+		case !loadRounds(u.NS, u.CPU, u.Mem) || len(u.NS) != n:
 			out = append(out, fmt.Sprintf("load: unit %q needs ns, cpu and mem from the rounds of all", u.Unit))
 		}
 		seen[u.Unit] = true
 	}
 	return out
+}
+
+// loadRounds: load readings take one round or more (launchpad docs/platform/gears.md section 2.3), the same in each list.
+func loadRounds(lists ...[]int64) bool {
+	for _, l := range lists {
+		if len(l) == 0 || len(l) != len(lists[0]) {
+			return false
+		}
+	}
+	return true
 }
 
 type Rounds struct {
@@ -327,11 +354,11 @@ func (r Rounds) empty() bool {
 	return len(r.NS)+len(r.CPU)+len(r.Alloc)+len(r.Mem)+len(r.GPU)+len(r.VRAM) == 0
 }
 
-func (c Candidate) measurementProblem(released, nothingMeasured bool) string {
+func (c Candidate) measurementProblem(decided, fitDecided bool) string {
 	r := c.Rounds
 	if r.empty() {
-		if c.Chosen && released && (!nothingMeasured || (c.Note == "" && c.Why == "")) {
-			return "chosen without readings (with no candidate measured in the part, its note says why, e.g. 没有可比的候选，不测)"
+		if c.Chosen && decided && (!fitDecided || (c.Note == "" && c.Why == "")) {
+			return "chosen without readings (only when fewer than two candidates pass fit, the own implementation counting as one, and its note or why says so: 适配已定，不测)"
 		}
 		return ""
 	}
@@ -371,6 +398,9 @@ func Read(clone string, functions []string) (*File, []string) {
 	if err := dec.Decode(&f); err != nil {
 		return nil, []string{fmt.Sprintf("%s: %v", path, err)}
 	}
+	if st, err := os.Stat(filepath.Join(clone, "bench", "load")); err == nil && st.IsDir() {
+		f.benchLoad = true
+	}
 	var errs []string
 	if !slices.Contains(langs, f.Lang) {
 		errs = append(errs, fmt.Sprintf("%s: lang=%q", path, f.Lang))
@@ -409,7 +439,7 @@ func Read(clone string, functions []string) (*File, []string) {
 func (p Part) problems() []string {
 	var errs []string
 	add := func(format string, a ...any) { errs = append(errs, fmt.Sprintf(format, a...)) }
-	released := p.Status == "已发布"
+	decided := p.Decided()
 	if !slices.Contains(Statuses, p.Status) {
 		add("status=%q", p.Status)
 	}
@@ -438,9 +468,7 @@ func (p Part) problems() []string {
 		}
 	}
 	chosen := 0
-	nothingMeasured := !slices.ContainsFunc(p.Candidates, func(c Candidate) bool {
-		return !c.empty() || slices.Contains(c.Roles, "measured")
-	})
+	fitDecided := p.FitCount() < 2 && (p.Rewrite == nil || p.Rewrite.Condition != "slow")
 	for _, c := range p.Candidates {
 		n := c.ListedName()
 		if c.Chosen {
@@ -472,15 +500,21 @@ func (p Part) problems() []string {
 		}
 		switch {
 		case c.Form != "" || c.Own:
-		case c.Measured() && (c.Name == "" || c.Project == "" || c.Version == "" || c.License == ""):
-			add("a measured library candidate needs name, project, version and license")
-		case !c.Measured() && (c.Name == "" || c.Project == ""):
+		case (c.Cases != "" || c.Measured()) && (c.Name == "" || c.Project == "" || c.Version == "" || c.License == ""):
+			add("a library candidate run on the cases needs name, project, version and license")
+		case c.Cases == "" && !c.Measured() && (c.Name == "" || c.Project == ""):
 			add("a library candidate not measured needs name and project (version and license if known)")
 		}
-		if !c.Chosen && c.Why == "" && released {
+		switch {
+		case c.Out != "" && !slices.Contains(Outs, c.Out):
+			add("%q out %q is not one of %v", n, c.Out, Outs)
+		case c.Out != "" && c.Chosen:
+			add("%q is both chosen and out", n)
+		}
+		if !c.Chosen && c.Why == "" && decided {
 			add("%q not chosen without a why (for a candidate not measured, the reason it is clearly behind)", n)
 		}
-		if m := c.measurementProblem(released, nothingMeasured); m != "" {
+		if m := c.measurementProblem(decided, fitDecided); m != "" {
 			add("%q %s", n, m)
 		}
 		if m := c.sameProblem(); m != "" {
@@ -493,8 +527,8 @@ func (p Part) problems() []string {
 	if p.Provided != "" && (len(p.Candidates) > 0 || p.Search != nil || p.Strong != "" || p.Delivery != nil || p.Rewrite != nil || p.Rate) {
 		add("provided: a table the project provides compares no implementations, so it lists no candidates, search, strong, rate, delivery or rewrite")
 	}
-	if released && chosen != 1 && p.Provided == "" {
-		add("released with %d chosen candidates", chosen)
+	if decided && chosen != 1 && p.Provided == "" {
+		add("%s with %d chosen candidates", p.Status, chosen)
 	}
 	if s := p.Search; s != nil {
 		for _, class := range sortedKeys(s.classes()) {
@@ -529,6 +563,44 @@ func (p Part) measuredForm(name string) bool {
 		}
 	}
 	return false
+}
+
+// PassesFit tells whether a row of the part passes fit (launchpad docs/platform/gears.md section 2.3): every case
+// (in a part compared by recognition rate, cases measured at all) and no hard flaw, from out or from the fit of the
+// candidate's own entry (a licence that cannot go into the project, a vulnerability left unfixed).
+func (p Part) PassesFit(c Candidate) bool {
+	passed, total, ok := cases(c.Cases)
+	if !ok || (!p.Rate && passed != total) || slices.Contains(hardFlaws, c.Out) {
+		return false
+	}
+	fit, entryOut := c.Fit, ""
+	if c.Form != "" && !c.Own {
+		for _, e := range p.Candidates {
+			if e.Form == "" && !e.Own && e.Name == c.Name {
+				fit, entryOut = e.Fit, e.Out
+			}
+		}
+	}
+	if f := fit; f != nil && ((f.LicenseUse != "" && f.LicenseUse != "project") || (f.Vulns != "" && f.Vulns != "none")) {
+		return false
+	}
+	return !slices.Contains(hardFlaws, entryOut)
+}
+
+// FitCount is how many candidates of the part pass fit, a candidate counting once whichever of its forms passes and
+// the own implementation counting as one.
+func (p Part) FitCount() int {
+	fit := map[string]bool{}
+	for _, c := range p.Candidates {
+		if p.PassesFit(c) {
+			name := c.Name
+			if c.Own {
+				name = OwnName
+			}
+			fit[name] = true
+		}
+	}
+	return len(fit)
 }
 
 func httpsOrNone(u string) bool { return u == "" || strings.HasPrefix(u, "https://") }

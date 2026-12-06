@@ -108,8 +108,12 @@ func TestLoadReadings(t *testing.T) {
 	if errs := read(t, ok, nil); len(errs) != 0 {
 		t.Errorf("valid load readings: %v", errs)
 	}
+	oneRound := strings.NewReplacer("[10, 11]", "[10]", "[100, 100]", "[100]", "[1, 2]", "[1]", "[5, 5]", "[5]").Replace(ok)
+	if errs := read(t, oneRound, nil); len(errs) != 0 {
+		t.Errorf("load readings from one round: %v", errs)
+	}
 	for name, tc := range map[string]struct{ from, to, want string }{
-		"all from one round":   {"all: {ns: [10, 11]", "all: {ns: [10]", "all needs ns and mem"},
+		"all without mem":      {"mem: [100, 100]}", "mem: []}", "all needs ns and mem"},
 		"a unit twice":         {"unit: country-ES", "unit: a", `unit "a" twice`},
 		"a unit, other rounds": {"{unit: a, ns: [1, 2], cpu: [1, 2], mem: [5, 5]}", "{unit: a, ns: [1, 2, 3], cpu: [1, 2, 3], mem: [5, 5, 5]}", `unit "a" needs`},
 	} {
@@ -162,8 +166,8 @@ functions:
     data_sources: [{for: ES, title: BOE, url: "https://www.boe.es/"}]
     candidates:
     - {own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], chosen: true}
-    - {name: zint, project: https://example.com/zint, version: 2.16.0, lang: c, license: BSD-3-Clause, roles: [measured, reference], fit: {extras: 多 40 种码制, released: 2025-08-01, commits: 120, license_use: project, deploy: 经 cgo，要 C 工具链, vulns: none}, cases: 3/3, ns: [30, 31], cpu: [30, 31], alloc: [1, 1], mem: [9], why: 慢约 3 倍}
-    - {name: zint, form: wasm, cases: 3/3, ns: [60, 61], cpu: [60, 61], alloc: [1, 1], mem: [90], why: 慢约 6 倍}
+    - {name: zint, project: https://example.com/zint, version: 2.16.0, lang: c, license: BSD-3-Clause, roles: [measured, reference], fit: {extras: 多 40 种码制, released: 2025-08-01, commits: 120, license_use: project, deploy: 经 cgo，要 C 工具链, vulns: none}, cases: 3/3, ns: [30, 31], cpu: [30, 31], alloc: [1, 1], mem: [9], out: slower, why: 慢约 3 倍}
+    - {name: zint, form: wasm, cases: 3/3, ns: [60, 61], cpu: [60, 61], alloc: [1, 1], mem: [90], out: slower, why: 慢约 6 倍}
     - {name: pubid, project: https://example.com/pubid, version: 2.0.62, lang: ruby, license: BSD-2-Clause, roles: [blueprint], fit: {extras: none, released: none, commits: 0, license_use: blueprint, deploy: 要 Ruby 运行时, vulns: none}, why: 要另起 Ruby 进程，部署成本不相称}
     delivery: {candidate: zint, form: wasm, why: 嵌进 Go 先用 WASM}
 `
@@ -294,12 +298,12 @@ func TestIncompleteRecord(t *testing.T) {
 }
 
 func TestChosenInAnotherLanguage(t *testing.T) {
-	body := strings.NewReplacer(", chosen: true}", "}", "why: 慢约 6 倍}", "chosen: true}").Replace(complete)
-	body = strings.Replace(body, "{own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100]}", "{own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], why: 慢}", 1)
+	body := strings.NewReplacer(", chosen: true}", "}", "out: slower, why: 慢约 6 倍}", "chosen: true}").Replace(complete)
+	body = strings.Replace(body, "{own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100]}", "{own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], out: slower, why: 慢}", 1)
 	if errs, inc := incomplete(t, body); len(errs) != 0 || len(inc) != 0 {
 		t.Fatalf("the delivered form of a C library chosen: format %v, incomplete %v", errs, inc)
 	}
-	native := strings.NewReplacer("chosen: true}", "why: 慢约 6 倍}", "why: 慢约 3 倍}", "chosen: true}").Replace(body)
+	native := strings.NewReplacer("chosen: true}", "out: slower, why: 慢约 6 倍}", "out: slower, why: 慢约 3 倍}", "chosen: true}").Replace(body)
 	if _, inc := incomplete(t, native); !strings.Contains(strings.Join(inc, "\n"), "chosen in its own language c") {
 		t.Errorf("the native entry of a C library chosen in a Go Gear: %q", inc)
 	}
@@ -393,41 +397,127 @@ functions:
 	}
 }
 
-const ownOnly = `lang: go
+const fitDecided = `lang: go
 functions:
   读取:
   - part: 读取
     status: 已发布
     search:
       standard: none
-      complete: none
-      used: none
-      best: {go: none, rust: none, c_cpp: none, python: none, java: none, javascript: none}
+      complete: [lib]
+      used: [lib]
+      best: {go: [lib], rust: none, c_cpp: none, python: none, java: none, javascript: none}
       new: none
       sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]
-    rewrite: {condition: none, why: 没有别的实现}
+    rewrite: {condition: flawed, why: lib 漏掉闰年}
     candidates:
-    - {own: true, lang: go, cases: 3/3, chosen: true, note: 没有可比的候选，不测}
+    - {own: true, lang: go, cases: 3/3, chosen: true, note: 适配已定，不测}
+    - {name: lib, project: https://example.com/lib, version: 1.0.0, lang: go, license: MIT, roles: [reference], fit: {extras: none, released: 2025-01-01, commits: 3, license_use: project, deploy: 进程内, vulns: none}, cases: 2/3, why: 漏掉闰年}
 `
 
-func TestOwnOnlyPartIsNotMeasured(t *testing.T) {
-	if errs, inc := incomplete(t, ownOnly); len(errs) != 0 || len(inc) != 0 {
-		t.Fatalf("a released part with nothing to compare: errors %q, incomplete %q", errs, inc)
+// Timing only chooses among implementations that all fit (launchpad docs/platform/gears.md section 2.3): with
+// fewer than two candidates passing fit (every case, no hard flaw; the own implementation counts), a released part's
+// chosen row may stay unmeasured when its note or why says so.
+func TestFitDecidedPartIsNotMeasured(t *testing.T) {
+	if errs, inc := incomplete(t, fitDecided); len(errs) != 0 || len(inc) != 0 {
+		t.Fatalf("one candidate passing fit: errors %q, incomplete %q", errs, inc)
 	}
-	withWhy := strings.Replace(ownOnly, "note: 没有可比的候选，不测", "why: 没有可比的候选，不测", 1)
+	withWhy := strings.Replace(fitDecided, "note: 适配已定，不测", "why: 适配已定，不测", 1)
 	if errs, inc := incomplete(t, withWhy); len(errs) != 0 || len(inc) != 0 {
 		t.Errorf("the reason as why: errors %q, incomplete %q", errs, inc)
 	}
-	silent := strings.Replace(ownOnly, ", note: 没有可比的候选，不测", "", 1)
+	selected := strings.Replace(fitDecided, "status: 已发布", "status: 已选定", 1)
+	if errs, inc := incomplete(t, selected); len(errs) != 0 || len(inc) != 0 {
+		t.Errorf("a part merged into main: errors %q, incomplete %q", errs, inc)
+	}
+	measuredLoser := strings.Replace(fitDecided, "cases: 2/3, why", "cases: 2/3, ns: [30, 31], cpu: [30, 31], alloc: [1, 1], mem: [9], why", 1)
+	measuredLoser = strings.Replace(measuredLoser, "roles: [reference]", "roles: [measured, reference]", 1)
+	if errs, inc := incomplete(t, measuredLoser); len(errs) != 0 || len(inc) != 0 {
+		t.Errorf("readings of a candidate that does not pass fit: errors %q, incomplete %q", errs, inc)
+	}
+	flawed := strings.Replace(fitDecided, "cases: 2/3, why: 漏掉闰年", "cases: 3/3, out: maintenance, why: 2019 年起没有提交", 1)
+	for name, body := range map[string]string{
+		"maintenance":  flawed,
+		"deploy":       strings.Replace(flawed, "out: maintenance", "out: deploy", 1),
+		"licence":      strings.Replace(fitDecided, "cases: 2/3, why: 漏掉闰年", "cases: 3/3, out: license, why: GPL", 1),
+		"licence use":  strings.Replace(strings.Replace(fitDecided, "license_use: project", "license_use: blueprint", 1), "cases: 2/3, why: 漏掉闰年", "cases: 3/3, out: license, why: GPL", 1),
+		"vulns in fit": strings.Replace(strings.Replace(fitDecided, "vulns: none", "vulns: GO-2025-0001", 1), "cases: 2/3, why: 漏掉闰年", "cases: 3/3, out: vulns, why: 有未修的漏洞", 1),
+	} {
+		if errs, inc := incomplete(t, body); len(errs) != 0 || len(inc) != 0 {
+			t.Errorf("a candidate passing every case with a hard flaw (%s): errors %q, incomplete %q", name, errs, inc)
+		}
+	}
+	silent := strings.Replace(fitDecided, ", note: 适配已定，不测", "", 1)
 	if errs := strings.Join(read(t, silent, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
-		t.Errorf("nothing to compare but no note saying so: %q", errs)
+		t.Errorf("fit decided but no note saying so: %q", errs)
 	}
-	lib := "    - {name: lib, project: https://example.com/lib, version: 1.0.0, lang: go, license: MIT, roles: [measured], cases: 3/3, ns: [30, 31], cpu: [30, 31], alloc: [1, 1], mem: [9], why: 慢}\n"
-	if errs := strings.Join(read(t, ownOnly+lib, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
-		t.Errorf("a measured candidate beside an unmeasured chosen one: %q", errs)
+	twoFit := strings.Replace(fitDecided, "cases: 2/3, why: 漏掉闰年", "cases: 3/3, out: slower, why: 慢", 1)
+	if errs := strings.Join(read(t, twoFit, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
+		t.Errorf("two candidates passing fit, the chosen one unmeasured: %q", errs)
 	}
-	roleOnly := "    - {name: lib, project: https://example.com/lib, lang: go, roles: [measured], why: 慢}\n"
-	if errs := strings.Join(read(t, ownOnly+roleOnly, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
-		t.Errorf("a candidate with the role measured beside an unmeasured chosen one: %q", errs)
+	slowRewrite := strings.Replace(fitDecided, "rewrite: {condition: flawed, why: lib 漏掉闰年}", "rewrite: {condition: slow, why: lib 太慢}", 1)
+	slowRewrite = strings.Replace(slowRewrite, "cases: 2/3, why: 漏掉闰年", "cases: 3/3, out: slower, why: 太慢", 1)
+	if _, inc := incomplete(t, slowRewrite); !strings.Contains(strings.Join(inc, "\n"), "rewrite slow") {
+		t.Errorf("a rewrite for speed without readings of the candidate: %q", inc)
+	}
+}
+
+// A candidate passing every case and dropped for its behaviour needs a case it fails, so a test guards the choice
+// (launchpad docs/platform/gears.md section 2.3); out says why a candidate passing every case lost.
+func TestCandidatePassingEveryCaseSaysWhyItLost(t *testing.T) {
+	behaviour := strings.Replace(complete, "mem: [9], out: slower, why: 慢约 3 倍}", "mem: [9], why: 缺黑点补偿}", 1)
+	if _, inc := incomplete(t, behaviour); !strings.Contains(strings.Join(inc, "\n"), `"zint" passes every case`) {
+		t.Errorf("a candidate passing every case without out: %q", inc)
+	}
+	failing := strings.Replace(behaviour, "cases: 3/3, ns: [30, 31]", "cases: 2/3, ns: [30, 31]", 1)
+	if errs, inc := incomplete(t, failing); len(errs) != 0 || len(inc) != 0 {
+		t.Errorf("a candidate dropped for a case it fails: errors %q, incomplete %q", errs, inc)
+	}
+	inProgress := strings.Replace(behaviour, "status: 已发布", "status: 进行中", 1)
+	if _, inc := incomplete(t, inProgress); len(inc) != 0 {
+		t.Errorf("a part still being compared: %q", inc)
+	}
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"unknown out":   {"out: slower, why: 慢约 3 倍", "out: behaviour, why: 慢约 3 倍", `out "behaviour" is not one of`},
+		"chosen out":    {"chosen: true}", "chosen: true, out: slower}", "chosen and out"},
+		"unknown state": {"status: 已发布", "status: 完成", `status="完成"`},
+	} {
+		if errs := strings.Join(read(t, strings.Replace(complete, tc.from, tc.to, 1), nil), "\n"); !strings.Contains(errs, tc.want) {
+			t.Errorf("%s: errors %q do not mention %q", name, errs, tc.want)
+		}
+	}
+}
+
+// The own implementation's load readings are recorded once a part is decided, also when the timing gate exempts the
+// part (launchpad docs/platform/gears.md section 2.3): the project picks the units to load lazily by them. They come
+// from bench/load, so a Gear without it has none to record.
+func TestLoadReadingsOnceDecided(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "bench", "load"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	write := func(body string) []string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "candidates.yaml"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, errs := Read(dir, nil)
+		if len(errs) != 0 {
+			t.Fatalf("errors %q", errs)
+		}
+		return f.Incomplete()
+	}
+	if inc := strings.Join(write(fitDecided), "\n"); !strings.Contains(inc, "load: no readings") {
+		t.Errorf("a decided part without load readings: %q", inc)
+	}
+	withLoad := strings.Replace(fitDecided, "functions:", "load:\n  all: {ns: [10], mem: [100]}\nfunctions:", 1)
+	if inc := write(withLoad); len(inc) != 0 {
+		t.Errorf("load readings from one round: %q", inc)
+	}
+	if inc := write(strings.Replace(fitDecided, "status: 已发布", "status: 进行中", 1)); len(inc) != 0 {
+		t.Errorf("nothing decided yet: %q", inc)
+	}
+	if _, inc := incomplete(t, fitDecided); len(inc) != 0 {
+		t.Errorf("no bench/load: %q", inc)
 	}
 }

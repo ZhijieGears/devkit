@@ -169,7 +169,7 @@ func TestLoadReadings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := summariseLoad([]round{r, r})
+	l, err := summariseLoad([]round{r, {}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,15 +177,15 @@ func TestLoadReadings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := "lang: go\nload:\n  all: {ns: [1000, 1000], mem: [5000, 5000]}\n  units:\n" +
-		"    - {unit: a, ns: [10, 10], cpu: [20, 20], mem: [0, 0]}\n    - {unit: country-ES, ns: [70, 70], cpu: [80, 80], mem: [300, 300]}\nfunctions:\n"
+	block := "lang: go\nload:\n  all: {ns: [1000], mem: [5000]}\n  units:\n" +
+		"    - {unit: a, ns: [10], cpu: [20], mem: [0]}\n    - {unit: country-ES, ns: [70], cpu: [80], mem: [300]}\nfunctions:\n"
 	if string(out) != strings.Replace(doc, "lang: go\nfunctions:\n", block, 1) {
 		t.Fatalf("added:\n%s", out)
 	}
-	l.All.NS = []int64{1, 2}
+	l.All.NS = []int64{1}
 	l.Units = l.Units[:1]
 	again, err := setLoad(out, l)
-	want := strings.Replace(doc, "lang: go\nfunctions:\n", "lang: go\nload:\n  all: {ns: [1, 2], mem: [5000, 5000]}\n  units:\n    - {unit: a, ns: [10, 10], cpu: [20, 20], mem: [0, 0]}\nfunctions:\n", 1)
+	want := strings.Replace(doc, "lang: go\nfunctions:\n", "lang: go\nload:\n  all: {ns: [1], mem: [5000]}\n  units:\n    - {unit: a, ns: [10], cpu: [20], mem: [0]}\nfunctions:\n", 1)
 	if err != nil || string(again) != want {
 		t.Errorf("replaced: %v\n%s", err, again)
 	}

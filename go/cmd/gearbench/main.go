@@ -391,7 +391,7 @@ func measure(cands []Candidate, natives []benchlist.Native, parts []string, load
 				return "", fmt.Errorf("round %d: %w", r, err)
 			}
 		}
-		if load {
+		if load && r == 1 {
 			if err := measureLoad(w, filepath.Join(bin, "load"), units, count); err != nil {
 				_ = f.Close()
 				return "", fmt.Errorf("round %d: %w", r, err)

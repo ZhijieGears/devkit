@@ -6,16 +6,26 @@ import (
 	"strings"
 )
 
-// Incomplete lists what the released parts' records still lack (launchpad docs/platform/gears.md section 2.3): the
-// five classes and the sources checked, unless the part records why it is strong enough; the fit of every library candidate and the roles of every
-// one measured or used (a candidate left clearly behind gives its reason instead); readings exactly for the candidates measured; a reference; the delivery form when one was
-// measured or a candidate in another language is chosen; and the rewrite decision. Read checks the form of what is
-// written; a table the project provides (provided) needs none of this; parts not yet released may still be incomplete, so gears:sync reads every file and gearcheck reports this.
+// Incomplete lists what the decided parts' records (已选定 or 已发布) still lack (launchpad docs/platform/gears.md
+// section 2.3): the five classes and the sources checked, unless the part records why it is strong enough; the fit of
+// every library candidate and the roles of every one measured or used (a candidate left clearly behind gives its reason
+// instead); readings exactly for the candidates measured; a reference; the delivery form when one was measured or a
+// candidate in another language is chosen; the rewrite decision, with readings of the candidates passing fit when it
+// is slow; why each candidate passing every case lost (out); and the Gear's load readings when it has bench/load. Read
+// checks the form of what is written; a table the project provides (provided) needs none of this; parts not yet
+// decided may still be incomplete, so gears:sync reads every file and gearcheck reports this.
 func (f *File) Incomplete() []string {
 	var out []string
+	decided := false
+	for _, ps := range f.Functions {
+		decided = decided || slices.ContainsFunc(ps, func(p Part) bool { return p.Decided() && p.Provided == "" })
+	}
+	if decided && f.benchLoad && f.Load == nil {
+		out = append(out, "load: no readings of the own implementation's load units: gearbench -load, one round (parts the timing gate exempts too)")
+	}
 	for _, name := range sortedKeys(f.Functions) {
 		for _, p := range f.Functions[name] {
-			if p.Status != "已发布" {
+			if !p.Decided() {
 				continue
 			}
 			for _, e := range p.incomplete(f.Lang) {
@@ -104,6 +114,20 @@ func (p Part) incomplete(gearLang string) []string {
 		add("%q is chosen in its own language %s, not the Gear's %s: choose the entry of its delivered form", chosen.Name, chosen.Lang, gearLang)
 	case p.Delivery != nil && !p.hasForm(p.Delivery.Candidate, p.Delivery.Form):
 		add("delivery chooses %s for %q, which has no readings in that form", p.Delivery.Form, p.Delivery.Candidate)
+	}
+	for _, c := range p.Candidates {
+		switch {
+		case c.Chosen || p.Rate || c.Out != "":
+		case p.PassesFit(c):
+			add("%q passes every case but out does not say why it lost: slower (on the readings, or clearly behind in speed), license, deploy, maintenance or vulns; a candidate dropped for its behaviour gets a case it fails", c.ListedName())
+		}
+	}
+	if p.Rewrite != nil && p.Rewrite.Condition == "slow" {
+		for _, c := range p.Candidates {
+			if !c.Own && c.Form == "" && p.PassesFit(c) && !c.Measured() && !p.measuredForm(c.Name) {
+				add("rewrite slow needs the readings of %q, which passes fit: measure it before judging it too slow", c.Name)
+			}
+		}
 	}
 	if p.Strong != "" && chosen != nil {
 		passed, total, ok := cases(chosen.Cases)
