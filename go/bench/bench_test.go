@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -121,3 +125,34 @@ func TestFootprintPasses(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadingNothingGrowsNothingInAFreshProcess(t *testing.T) {
+	if os.Getenv("DEVKIT_FRESH_LOAD") == "1" {
+		line, err := measureLoad(func() error { return nil })
+		fmt.Printf("gcs before %d\n%s\n", gcsBefore, line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLoadingNothingGrowsNothingInAFreshProcess$")
+	cmd.Env = append(os.Environ(), "DEVKIT_FRESH_LOAD=1")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	m := regexp.MustCompile(`gcs before 0\n.* heap_bytes (\d+)\n`).FindStringSubmatch(string(out))
+	if m == nil {
+		t.Fatalf("no reading taken before the process's first collection: %s", out)
+	}
+	// A runtime thread is about 5.6 KB; the measuring itself leaves a few hundred bytes at most.
+	if n, _ := strconv.Atoi(m[1]); n >= 1024 {
+		t.Errorf("a load of nothing grew the heap by %d B: %s", n, out)
+	}
+}
+
+var gcsBefore = func() uint32 {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.NumGC
+}()

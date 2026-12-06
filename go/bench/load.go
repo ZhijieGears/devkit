@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"sync"
 	"time"
 )
 
@@ -58,7 +59,12 @@ func loadMain(args []string, open func(lazy bool) (Units, error), stdout, stderr
 	return 0
 }
 
+// measureLoad first gives the runtime the threads it will use: each new thread is about 5.6 KB of heap (quantity
+// measured 11 KB on a load of nothing, devkit go/v0.13.4), started on demand by the first collections and the first
+// busy moments, which a cheap load would otherwise be charged with. A collection on every processor at once while
+// all of them are busy makes them all.
 func measureLoad(load func() error) (string, error) {
+	warmThreads()
 	h0 := heap()
 	cpu0, wall0 := cpuTime(), time.Now()
 	err := load()
@@ -72,4 +78,19 @@ func measureLoad(load func() error) (string, error) {
 		grown = h1 - h0
 	}
 	return fmt.Sprintf("ns %d cpu %d heap_bytes %d", wall.Nanoseconds(), cpu.Nanoseconds(), grown), nil
+}
+
+func warmThreads() {
+	var wg sync.WaitGroup
+	stop := time.Now().Add(20 * time.Millisecond)
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for time.Now().Before(stop) {
+				runtime.Gosched()
+			}
+		})
+	}
+	runtime.GC()
+	wg.Wait()
+	runtime.GC()
 }
