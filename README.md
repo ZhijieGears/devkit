@@ -8,7 +8,7 @@
 
 ## gearcheck
 
-Gear 与共用库的全部检查，本地与 CI 跑同一个（CI 由 `ZhijieGears/.github` 的 `go-gear.yml` 调用）。在克隆或 worktree 的根目录运行：
+Gear 与共用库的全部检查，本地与 CI 跑同一个（CI 由 `ZhijieGears/.github` 的 `go-gear.yml` 调用，devkit 与 gearkit 自己由 `go-lib.yml`）。在克隆或 worktree 的根目录运行：
 
 ```sh
 go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <提交>] [-race] [-tag v<版本>] [-wait <时长>]
