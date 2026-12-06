@@ -27,6 +27,9 @@ func check(parts []string) error {
 		return err
 	}
 	cands, natives := listed.Go, listed.Native
+	if err := needFootprints(cands); err != nil {
+		return err
+	}
 	doc, err := os.ReadFile("candidates.yaml")
 	if err != nil {
 		return err
@@ -131,6 +134,21 @@ func medianSpread(vs []float64) (int64, int64) {
 		return 0, 0
 	}
 	return median(vs), int64(slices.Max(vs) - slices.Min(vs))
+}
+
+// needFootprints refuses candidates that bench/list gives no footprint program: their parts are not timed (one
+// candidate passing fit, launchpad docs/platform/gears.md section 2.3) and take only load readings.
+func needFootprints(cands []Candidate) error {
+	var none []string
+	for _, c := range cands {
+		if c.Footprint == "" {
+			none = append(none, c.Part+" / "+c.Name)
+		}
+	}
+	if len(none) > 0 {
+		return fmt.Errorf("no footprint program in bench/list, so these cannot be timed: %s; a part decided by fit is not timed and takes only load readings (gearbench -load)", strings.Join(none, ", "))
+	}
+	return nil
 }
 
 func buildFootprints(bin string, cands []Candidate) ([]string, error) {

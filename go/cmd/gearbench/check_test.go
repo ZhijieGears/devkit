@@ -91,3 +91,15 @@ func TestJudgeCheck(t *testing.T) {
 		t.Errorf("problems = %q", problems)
 	}
 }
+
+// A part decided by fit has candidates without footprint programs: it is not timed, so -check says that instead of
+// failing to build ./footprint/.
+func TestCheckNamesCandidatesWithoutFootprint(t *testing.T) {
+	err := needFootprints([]Candidate{{Part: "p", Name: "自己写", Footprint: "own"}, {Part: "q", Name: "自己写"}})
+	if err == nil || !strings.Contains(err.Error(), "q / 自己写") || !strings.Contains(err.Error(), "-load") {
+		t.Errorf("got %v, want q / 自己写 named and the parts pointed to -load", err)
+	}
+	if err := needFootprints([]Candidate{{Part: "p", Name: "a", Footprint: "a"}}); err != nil {
+		t.Errorf("every candidate has a footprint: %v", err)
+	}
+}
