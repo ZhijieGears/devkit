@@ -93,7 +93,7 @@ func judgeCheck(cands []Candidate, natives []benchlist.Native, rd round, cases m
 		if !ok {
 			problems = append(problems, name+": no CASES line from the correctness test")
 		}
-		ran := rd.samples[sampleKey(c.Part, c.Index, -1)] != nil
+		ran := rd.samples[sampleKey(c.Part, c.Index)] != nil
 		if c.Footprint == "" {
 			report = append(report, fmt.Sprintf("%s: cases %s, not timed (no footprint program)", name, cs))
 			if ran {

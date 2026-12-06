@@ -82,24 +82,11 @@ func TestWithTheCatalog(t *testing.T) {
 	}
 }
 
-func TestSameCaseReadings(t *testing.T) {
+func TestSameCaseReadingsAreRefused(t *testing.T) {
 	inProgress := strings.Replace(good, "status: 已发布", "status: 进行中", 1)
-	withLib := strings.Replace(inProgress, "{name: pubid,", "{name: lib, project: https://x, version: v1, lang: go, license: MIT, cases: 2/3, ns: [5, 6], cpu: [5, 6], alloc: [1, 1], mem: [9], SAME}\n    - {name: pubid,", 1)
-	ok := strings.Replace(withLib, "SAME", "same: {ns: [4, 4], cpu: [4, 4], alloc: [1, 1], own: {ns: [3, 3], cpu: [3, 3], alloc: [0, 0]}}", 1)
-	if errs := read(t, ok, nil); len(errs) != 0 {
-		t.Errorf("valid same-case readings: %v", errs)
-	}
-	for name, tc := range map[string]struct{ from, to, want string }{
-		"one round of the own":     {"own: {ns: [3, 3]", "own: {ns: [3]", "same two or more rounds"},
-		"a candidate passing all":  {"cases: 2/3", "cases: 3/3", "does not pass some and fail some"},
-		"a candidate passing none": {"cases: 2/3", "cases: 0/3", "does not pass some and fail some"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			errs := read(t, strings.Replace(ok, tc.from, tc.to, 1), nil)
-			if !strings.Contains(strings.Join(errs, "\n"), tc.want) {
-				t.Errorf("errors %q do not mention %q", errs, tc.want)
-			}
-		})
+	withSame := strings.Replace(inProgress, "{name: pubid,", "{name: lib, project: https://x, version: v1, lang: go, license: MIT, cases: 2/3, ns: [5, 6], cpu: [5, 6], alloc: [1, 1], mem: [9], same: {ns: [4, 4], cpu: [4, 4], alloc: [1, 1], own: {ns: [3, 3], cpu: [3, 3], alloc: [0, 0]}}}\n    - {name: pubid,", 1)
+	if errs := read(t, withSame, nil); !strings.Contains(strings.Join(errs, "\n"), "same") {
+		t.Errorf("a same-case reading (failed-fit candidates take no comparison) passes: %v", errs)
 	}
 }
 

@@ -19,14 +19,15 @@ func safe(call func()) {
 	call()
 }
 
+// Candidate is one timed candidate of a part: Index is its index in the part as bench/list prints it, so leaving
+// untimed candidates out does not move the others' names.
 type Candidate struct {
+	Index int
 	Calls []func()
-	Pass  []bool
-	Same  bool
 }
 
-func Part(b *testing.B, own int, cands []Candidate) {
-	for _, r := range runs(own, cands) {
+func Part(b *testing.B, cands []Candidate) {
+	for _, r := range runs(cands) {
 		b.Run(r.name, func(b *testing.B) { values(b, r.calls) })
 	}
 }
@@ -36,34 +37,10 @@ type run struct {
 	calls []func()
 }
 
-func runs(own int, cands []Candidate) []run {
-	var out []run
+func runs(cands []Candidate) []run {
+	out := make([]run, len(cands))
 	for i, c := range cands {
-		out = append(out, run{fmt.Sprintf("c%d", i), c.Calls})
-	}
-	if own < 0 {
-		return out
-	}
-	for k, c := range cands {
-		if k == own || !c.Same {
-			continue
-		}
-		var passed []int
-		for i, p := range c.Pass {
-			if p {
-				passed = append(passed, i)
-			}
-		}
-		if len(passed) == 0 || len(passed) == len(c.Calls) {
-			continue
-		}
-		for _, i := range []int{own, k} {
-			calls := make([]func(), len(passed))
-			for j, p := range passed {
-				calls[j] = cands[i].Calls[p]
-			}
-			out = append(out, run{fmt.Sprintf("c%don%d", i, k), calls})
-		}
+		out[i] = run{fmt.Sprintf("c%d", c.Index), c.Calls}
 	}
 	return out
 }

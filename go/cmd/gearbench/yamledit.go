@@ -19,7 +19,6 @@ var (
 	candLine  = regexp.MustCompile(`^(\s*)- (\{.*\})\s*$`)
 	readingKV = regexp.MustCompile(`(, |\{)(cases|ns|cpu|alloc|mem): (\[[^\]]*\]|[^,}]+)`)
 	afterRead = regexp.MustCompile(`, (gpu|vram|chosen|why|note):`)
-	sameKV    = regexp.MustCompile(`(, |\{)same: \{[^{}]*\{[^{}]*\}[^{}]*\}`)
 	plainUnit = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 )
 
@@ -73,7 +72,7 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 			}
 			return ""
 		}
-		body := readingKV.ReplaceAllStringFunc(sameKV.ReplaceAllStringFunc(m[2], strip), strip)
+		body := readingKV.ReplaceAllStringFunc(m[2], strip)
 		body = strings.Replace(body, "{, ", "{", 1)
 		fields := []string{}
 		if r.Cases != "" {
@@ -81,10 +80,6 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 		}
 		if r.NS != nil {
 			fields = append(fields, "ns: "+list(r.NS), "cpu: "+list(r.CPU), "alloc: "+list(r.Alloc), "mem: "+list(r.Mem))
-		}
-		if r.Same != nil {
-			fields = append(fields, fmt.Sprintf("same: {ns: %s, cpu: %s, alloc: %s, own: {ns: %s, cpu: %s, alloc: %s}}",
-				list(r.Same.NS), list(r.Same.CPU), list(r.Same.Alloc), list(r.Same.Own.NS), list(r.Same.Own.CPU), list(r.Same.Own.Alloc)))
 		}
 		add := strings.Join(fields, ", ")
 		if loc := afterRead.FindStringIndex(body); loc != nil {

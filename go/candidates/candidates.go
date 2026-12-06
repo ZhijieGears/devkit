@@ -176,7 +176,6 @@ type Candidate struct {
 	Fit     *Fit     `yaml:"fit,omitempty" json:"fit,omitempty"`
 	Cases   string   `yaml:"cases,omitempty" json:"cases,omitempty"`
 	Rounds  `yaml:",inline" json:",inline"`
-	Same    *Same    `yaml:"same,omitempty" json:"same,omitempty"`
 	Chosen  bool     `yaml:"chosen,omitempty" json:"chosen,omitempty"`
 	Out     string   `yaml:"out,omitempty" json:"out,omitempty"`
 	Why     string   `yaml:"why,omitempty" json:"why,omitempty"`
@@ -267,49 +266,6 @@ func (c Candidate) ListedName() string {
 // Measured tells whether the candidate has readings, that is, was timed; cases alone come from running it for fit
 // (launchpad docs/platform/gears.md section 2.3).
 func (c Candidate) Measured() bool { return !c.empty() }
-
-type Same struct {
-	NS    []int64 `yaml:"ns" json:"ns"`
-	CPU   []int64 `yaml:"cpu" json:"cpu"`
-	Alloc []int64 `yaml:"alloc" json:"alloc"`
-	Own   SameOwn `yaml:"own" json:"own"`
-}
-
-type SameOwn struct {
-	NS    []int64 `yaml:"ns" json:"ns"`
-	CPU   []int64 `yaml:"cpu" json:"cpu"`
-	Alloc []int64 `yaml:"alloc" json:"alloc"`
-}
-
-func sameRounds(lists ...[]int64) bool {
-	if len(lists[0]) < 2 {
-		return false
-	}
-	for _, l := range lists[1:] {
-		if len(l) != len(lists[0]) {
-			return false
-		}
-	}
-	return true
-}
-
-func (c Candidate) sameProblem() string {
-	s := c.Same
-	if s == nil {
-		return ""
-	}
-	if c.Own {
-		return "is the own implementation and has same-case readings"
-	}
-	var passed, total int
-	if _, err := fmt.Sscanf(c.Cases, "%d/%d", &passed, &total); err != nil || passed == 0 || passed == total {
-		return "has same-case readings but does not pass some and fail some cases"
-	}
-	if !sameRounds(s.NS, s.CPU, s.Alloc, s.Own.NS, s.Own.CPU, s.Own.Alloc) {
-		return "needs same-case ns, cpu and alloc, its own and the own implementation's, from the same two or more rounds"
-	}
-	return ""
-}
 
 func (l *Load) problems() []string {
 	var out []string
@@ -516,9 +472,6 @@ func (p Part) problems() []string {
 			add("%q not chosen without a why (for a candidate not measured, the reason it is clearly behind)", n)
 		}
 		if m := c.measurementProblem(decided, fitDecided); m != "" {
-			add("%q %s", n, m)
-		}
-		if m := c.sameProblem(); m != "" {
 			add("%q %s", n, m)
 		}
 		if c.Cases != "" && !validCases(c.Cases) {

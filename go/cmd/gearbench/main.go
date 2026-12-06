@@ -89,7 +89,7 @@ func run(rounds, count int, write, name string, quiet float64, load bool, parts 
 	}
 	if len(parts) == 0 {
 		cands = slices.DeleteFunc(cands, func(c Candidate) bool {
-			return rs[0].samples[sampleKey(c.Part, c.Index, -1)] == nil
+			return rs[0].samples[sampleKey(c.Part, c.Index)] == nil
 		})
 		natives = slices.DeleteFunc(natives, func(n benchlist.Native) bool {
 			return rs[0].native[nativeKey(n.Part, n.Candidate)] == nil
@@ -152,10 +152,6 @@ func run(rounds, count int, write, name string, quiet float64, load bool, parts 
 	for _, k := range keys {
 		r := readings[k]
 		fmt.Printf("  %s / %s: cases %s ns %v cpu %v alloc %v mem %v\n", k[0], k[1], r.Cases, r.NS, r.CPU, r.Alloc, r.Mem)
-		if r.Same != nil {
-			fmt.Printf("    on the cases it passes: ns %v cpu %v alloc %v; own ns %v cpu %v alloc %v\n",
-				r.Same.NS, r.Same.CPU, r.Same.Alloc, r.Same.Own.NS, r.Same.Own.CPU, r.Same.Own.Alloc)
-		}
 	}
 	for _, w := range warnings {
 		fmt.Printf("  warning: %s\n", w)
