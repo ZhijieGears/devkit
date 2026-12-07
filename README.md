@@ -146,7 +146,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> -check <部分名
 - **先核对再量**：开始前跑 `bench/list`、读 `bench/native.yaml`，要量的候选在 `candidates.yaml` 里缺条目、或同一个条目两处都列了，就报出全部、不开始（与 gearcheck 的核对是同一个）。还要确认每个要量的候选（自己写的、Go 的与原生的）在它的部分下有一行单行的流式映射（`- {name: …, …}`），写回只认这种行：用写回的同一段匹配空跑一遍，写不进去的全部报出、不开始。
 - **别的语言的候选按原生方式量**（2.3 节的第一步）：`bench/native.yaml` 列出每个这样的候选与跑它的命令，命令把它自己的基准工具（criterion、pyperf、C 的计时程序）的结果转成下面的行格式。版本要钉住：Rust 用 `Cargo.lock`，Python 在命令里写 `uv run --no-project --with <包>==<版本>`，Node.js 用 `package.json` 与 `package-lock.json`（`npm ci` 安装）。每轮在 Go 的候选之后各跑一次命令（样本由命令自己取，`-count` 只传给它参考），与 Go 的候选同样两轮、同一次运行、同一份原始输出；读数写进它在 `candidates.yaml` 里的条目。
 - **加载的读数**（`-load`；launchpad `docs/platform/gears.md` 2.3 节）：只在第一轮里，`bench/load all` 与每个单位的 `bench/load unit <单位>` 各跑 `-count` 次，每次一个新进程，取中位数（一轮：加载的读数不是候选之间的比较）；只在启动时加载的方式下量。写成 `candidates.yaml` 顶层的 `load:`：`all: {ns, mem}` 是装上的全部单位在启动时一起加载，`units:` 每个单位一行 `{unit, ns, cpu, mem}`。每次整块重写，文件其余部分不变；没有这一块时加在 `functions:` 前面。只在比加载的性能、或加载的代码改了时量。
-- **写回**：每个候选（原生的与交付形态的一样）的读数按轮记成 `ns`、`cpu`、`alloc` 的列表，`mem` 是只有第一轮一个数的列表（量过几轮的旧记录每轮一个数，也合格），用例通过数记成 `cases`；只改这个候选那一行里的这几项，文件其余部分逐字节不变。`candidates.yaml` 里还没有这个候选的条目时报错，先写好它的名字、项目、版本、语言与许可。不带部分名的 `-write` 只写那次测过的部分，那次量了加载的也写 `load:`。
+- **写回**：每个候选（原生的与交付形态的一样）的读数按轮记成 `ns`、`cpu`、`alloc` 的列表，`mem` 是只有第一轮一个数的列表（量过几轮的旧记录每轮一个数，也合格），用例通过数记成 `cases`；只改这个候选那一行里的这几项，文件其余部分逐字节不变。不计时的候选（`bench/list` 里程序名留空）只写 `cases`，那一行上以前量过的 `ns`、`cpu`、`alloc`、`mem` 原样留着（有 `measured` 角色的候选要有读数）。`candidates.yaml` 里还没有这个候选的条目时报错，先写好它的名字、项目、版本、语言与许可。不带部分名的 `-write` 只写那次测过的部分，那次量了加载的也写 `load:`。
 
 Gear 的 `bench/` 模块按这些约定写，`gearbench` 才认得：
 

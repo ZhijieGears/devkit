@@ -18,6 +18,7 @@ var (
 	partLine  = regexp.MustCompile(`^(\s*)- part:\s*(.+?)\s*$`)
 	candLine  = regexp.MustCompile(`^(\s*)- (\{.*\})\s*$`)
 	readingKV = regexp.MustCompile(`(, |\{)(cases|ns|cpu|alloc|mem): (\[[^\]]*\]|[^,}]+)`)
+	casesKV   = regexp.MustCompile(`(, |\{)cases: [^,}]+`)
 	afterRead = regexp.MustCompile(`, (gpu|vram|chosen|why|note):`)
 	plainUnit = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 )
@@ -66,29 +67,36 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 		if r == nil {
 			continue
 		}
-		strip := func(s string) string {
-			if strings.HasPrefix(s, "{") {
-				return "{"
+		done[k] = true
+		// An untimed candidate (failed fit) only runs the correctness test: its row gets the cases, and readings
+		// from an earlier timed run stay as they are.
+		replaced, fields := readingKV, []string{}
+		if r.NS == nil {
+			if r.Cases == "" {
+				continue
 			}
-			return ""
-		}
-		body := readingKV.ReplaceAllStringFunc(m[2], strip)
-		body = strings.Replace(body, "{, ", "{", 1)
-		fields := []string{}
-		if r.Cases != "" {
-			fields = append(fields, "cases: "+r.Cases)
-		}
-		if r.NS != nil {
+			replaced = casesKV
+		} else {
 			fields = append(fields, "ns: "+list(r.NS), "cpu: "+list(r.CPU), "alloc: "+list(r.Alloc), "mem: "+list(r.Mem))
 		}
+		if r.Cases != "" {
+			fields = append([]string{"cases: " + r.Cases}, fields...)
+		}
 		add := strings.Join(fields, ", ")
-		if loc := afterRead.FindStringIndex(body); loc != nil {
+		body := m[2]
+		if loc := replaced.FindStringIndex(body); loc != nil {
+			// The new fields take the place of the first old one; the other old ones are removed.
+			lead := body[loc[0] : loc[0]+1]
+			if lead == "," {
+				lead = ", "
+			}
+			body = body[:loc[0]] + lead + add + replaced.ReplaceAllStringFunc(body[loc[1]:], func(string) string { return "" })
+		} else if loc := afterRead.FindStringIndex(body); loc != nil {
 			body = body[:loc[0]] + ", " + add + body[loc[0]:]
 		} else {
 			body = strings.TrimSuffix(body, "}") + ", " + add + "}"
 		}
 		lines[i] = m[1] + "- " + body
-		done[k] = true
 	}
 	var missing []string
 	for k := range readings {
