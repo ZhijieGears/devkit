@@ -117,7 +117,7 @@ func buildTagStep(declared []string) func() error {
 			if strings.HasPrefix(p, "gen/") {
 				continue
 			}
-			b, err := os.ReadFile(filepath.FromSlash(p)) //nolint:gosec // reads the files of the repository it is run in, as designed
+			b, err := os.ReadFile(filepath.FromSlash(p))
 			if err != nil {
 				if os.IsNotExist(err) {
 					continue
