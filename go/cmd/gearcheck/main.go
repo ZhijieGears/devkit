@@ -57,7 +57,6 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	// A Gear's root holds gear.yaml; a shared library has none, so its root is the one holding .git.
 	if err := gearroot.Enter("gear.yaml", ".git"); err != nil {
 		fmt.Fprintln(os.Stderr, "gearcheck: run it inside a Gear's or shared library's clone or worktree:", err)
 		os.Exit(1)

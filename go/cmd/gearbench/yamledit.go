@@ -68,8 +68,8 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 			continue
 		}
 		done[k] = true
-		// An untimed candidate (failed fit) only runs the correctness test: its row gets the cases, and readings
-		// from an earlier timed run stay as they are.
+		// A candidate that failed fit is not timed (launchpad docs/platform/gears.md section 2.3): its row gets the
+		// cases of the correctness test, and the readings of an earlier timed run stay as they are.
 		replaced, fields := readingKV, []string{}
 		if r.NS == nil {
 			if r.Cases == "" {
@@ -85,7 +85,6 @@ func setReadings(doc []byte, readings map[[2]string]*Reading) ([]byte, error) {
 		add := strings.Join(fields, ", ")
 		body := m[2]
 		if loc := replaced.FindStringIndex(body); loc != nil {
-			// The new fields take the place of the first old one; the other old ones are removed.
 			lead := body[loc[0] : loc[0]+1]
 			if lead == "," {
 				lead = ", "
