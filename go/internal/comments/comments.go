@@ -12,7 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/ZhijieGears/devkit/go/internal/gearroot"
 )
 
 type comment struct {
@@ -73,7 +76,7 @@ func Check(roots []string, w io.Writer) (int, error) {
 			}
 			for _, c := range cs {
 				total++
-				if !named(c.text) {
+				if !named(c.text) && !citesRepoFile(p, c.text) {
 					bad++
 					if _, err := fmt.Fprintf(w, "%s:%d: comment names no source: %.80s\n", p, c.line, c.text); err != nil {
 						return err
@@ -95,14 +98,44 @@ func Check(roots []string, w io.Writer) (int, error) {
 	return 0, nil
 }
 
+// A file of the repository that is not code (the contract, stored reference outputs under tests/sources/, a data
+// file, a document) holds facts from outside the code (launchpad docs/quality/coding.md section 10), so a comment
+// may name it by its path from the root of the repository (the directory holding gear.yaml or .git) if it exists.
+var repoPath = regexp.MustCompile(`(?:^|[\s(\[{"'` + "`" + `])((?:[\w.-]+/)+[\w.-]*\.\w+)`)
+
+func citesRepoFile(file, text string) bool {
+	root, err := gearroot.Find(filepath.Dir(file), "gear.yaml", ".git")
+	if err != nil {
+		return false
+	}
+	for _, m := range repoPath.FindAllStringSubmatch(text, -1) {
+		p := m[1]
+		if slices.Contains(strings.Split(p, "/"), "..") || code(p) {
+			continue
+		}
+		if st, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err == nil && st.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+var slashComments = []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".rs"}
+
+func code(p string) bool {
+	ext := strings.ToLower(filepath.Ext(p))
+	return ext == ".go" || ext == ".py" || slices.Contains(slashComments, ext)
+}
+
 func comments(p string) ([]comment, error) {
-	switch strings.ToLower(filepath.Ext(p)) {
-	case ".go":
+	ext := strings.ToLower(filepath.Ext(p))
+	switch {
+	case ext == ".go":
 		return goComments(p)
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".rs":
-		return scan(p, false)
-	case ".py":
+	case ext == ".py":
 		return scan(p, true)
+	case slices.Contains(slashComments, ext):
+		return scan(p, false)
 	}
 	return nil, nil
 }

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -91,6 +92,43 @@ func TestNamed(t *testing.T) {
 	} {
 		if named(s) {
 			t.Errorf("%q: taken as a source", s)
+		}
+	}
+}
+
+func TestARepositoryFileIsASource(t *testing.T) {
+	repo := t.TempDir()
+	write := func(name, src string) {
+		t.Helper()
+		p := filepath.Join(repo, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("gear.yaml", "name: g\n")
+	write("contract/openapi.yaml", "openapi: 3.1.0\n")
+	write("tests/sources/lib-read.json", "{}\n")
+	write("ops/other.go", "package ops\n")
+	write("ops/a.go", "package ops\n\n"+
+		"// limit is the default of the contract (contract/openapi.yaml info.description).\nconst limit = 1\n\n"+
+		"// expected values as tests/sources/lib-read.json keeps them.\nconst b = 2\n\n"+
+		"// the same rule as ops/other.go.\nconst c = 3\n\n"+
+		"// from contract/missing.yaml.\nconst d = 4\n\n"+
+		"// from ../outside/x.yaml.\nconst e = 5\n")
+	var out strings.Builder
+	bad, err := Check([]string{filepath.Join(repo, "ops")}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bad != 3 {
+		t.Errorf("%d comments refused, want 3 (code file, missing file, outside path):\n%s", bad, out.String())
+	}
+	for _, refused := range []string{"ops/other.go", "contract/missing.yaml", "../outside/x.yaml"} {
+		if !strings.Contains(out.String(), refused) {
+			t.Errorf("the comment citing %s was not refused:\n%s", refused, out.String())
 		}
 	}
 }
