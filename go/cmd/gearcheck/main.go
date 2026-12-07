@@ -426,6 +426,9 @@ func candidatesFile() error {
 		for _, e := range f.Incomplete() {
 			errs = append(errs, "candidates.yaml: decided record lacks "+e)
 		}
+		for _, e := range f.MissingReferenceOutputs(".") {
+			errs = append(errs, "candidates.yaml: "+e)
+		}
 	}
 	for _, e := range errs {
 		fmt.Println(e)
