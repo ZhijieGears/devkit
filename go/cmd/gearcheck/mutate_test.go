@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -77,5 +78,27 @@ func TestEquivalentMutantsExplainedInTheCode(t *testing.T) {
 	}
 	if len(explained) != 2 {
 		t.Errorf("explained %v", explained)
+	}
+}
+
+func TestMutantTestProcessesGetTheMemoryCap(t *testing.T) {
+	restore, err := capMemory(3 << 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := exec.Command("sh", "-c", "ulimit -v").Output()
+	restore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(got)) != "3145728" {
+		t.Errorf("a process started under the cap has ulimit -v %s KiB, want 3145728", got)
+	}
+	after, err := exec.Command("sh", "-c", "ulimit -v").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(after)) == "3145728" {
+		t.Error("the cap stays after restore")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ZhijieGears/devkit/go/internal/comments"
@@ -24,6 +25,28 @@ import (
 // mutants in 177 s, 229 MB at most. Two workers, not gremlins' default of one per core: each worker runs the whole
 // suite per mutant, about 1.2 GB per test process in a Gear with data, and gremlins ignores GOFLAGS -p.
 const gremlins = "github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0"
+
+// A mutant such as i++ -> i-- can grow its test process without bound. Each test process gremlins starts inherits
+// this cap on its address space (RLIMIT_AS), so a runaway one dies with "out of memory", its test fails and the
+// mutant counts as killed, instead of filling the shared memory budget (heavy.slice) and getting the whole run
+// stopped. 4 GiB: Go 1.27.4 programs reserve little address space beyond what they use (no -race here, whose
+// shadow memory would need far more), a test process of a Gear with data takes about 1.2 GB, and Gear agents ran
+// gearcheck -mutate under ulimit -v 4194304 without a false kill. Only the soft limit is lowered (Linux
+// setrlimit, man-pages 6.9): an unprivileged process cannot raise a lowered hard limit again.
+const mutantMemory = 4 << 30
+
+func capMemory(bytes uint64) (restore func(), err error) {
+	var old syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_AS, &old); err != nil {
+		return nil, err
+	}
+	capped := old
+	capped.Cur = min(bytes, old.Max)
+	if err := syscall.Setrlimit(syscall.RLIMIT_AS, &capped); err != nil {
+		return nil, err
+	}
+	return func() { _ = syscall.Setrlimit(syscall.RLIMIT_AS, &old) }, nil
+}
 
 func mutationTargets(changed, tracked []string) []string {
 	var out []string
@@ -154,6 +177,11 @@ func mutate(all bool, since string, wait time.Duration) error {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	result := filepath.Join(dir, "result.json")
+	restore, err := capMemory(mutantMemory)
+	if err != nil {
+		return err
+	}
+	defer restore()
 	if err := sh(".", "go", "run", gremlins, "unleash", "--integration", "--workers", "2", "--coverpkg", "./ops/...", "--invert-logical",
 		"--exclude-files", mutationExclusion(targets, tracked), "--output", result, "."); err != nil {
 		return err
