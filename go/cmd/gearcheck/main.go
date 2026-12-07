@@ -247,7 +247,12 @@ func run(all bool, since string, race bool, tag string, wait time.Duration) ([]s
 		c.run("JSON property and parameter names in the contract are snake_case", contractNameStep)
 		c.run("New, Open, Handler and Manifest have the template's shapes", goAPIStep)
 	}
-	c.run("lint and format (golangci.yml)", func() error { return lint(mods) })
+	tags, err := declaredBuildTags()
+	if err != nil {
+		return nil, err
+	}
+	c.run("build tags in the code are those gear.yaml build_tags declares", buildTagStep(tags))
+	c.run("lint and format (golangci.yml)", func() error { return lint(mods, "") })
 	c.run("comments name their source (commentcheck)", commentSources)
 	c.run("candidates.yaml is well formed and its decided parts complete (launchpad checks the function names against its catalog)", candidatesFile)
 	if s.bench && benchlist.Exists(".") {
@@ -260,7 +265,11 @@ func run(all bool, since string, race bool, tag string, wait time.Duration) ([]s
 	if !s.bench {
 		tested = slices.DeleteFunc(slices.Clone(mods), isBench)
 	}
-	c.run("tests", func() error { return tests(tested, race) })
+	c.run("tests", func() error { return tests(tested, race, "") })
+	for _, tag := range tags {
+		c.run("lint with build tag "+tag, func() error { return lint(mods, tag) })
+		c.run("tests with build tag "+tag, func() error { return tests(tested, race, tag) })
+	}
 	return c.failed, nil
 }
 
@@ -384,7 +393,7 @@ func licenses(mods []string) error {
 	return errors.Join(errs...)
 }
 
-func lint(mods []string) error {
+func lint(mods []string, tag string) error {
 	cfg, err := os.CreateTemp("", "golangci-*.yml")
 	if err != nil {
 		return err
@@ -404,9 +413,17 @@ func lint(mods []string) error {
 	}
 	var errs []error
 	for _, m := range mods {
-		errs = append(errs, sh(m, lint[0], append(lint[1:], "run", "-c", cfg.Name(), "./...")...))
+		errs = append(errs, sh(m, lint[0], append(lint[1:], lintArgs(cfg.Name(), tag)...)...))
 	}
 	return errors.Join(errs...)
+}
+
+func lintArgs(config, tag string) []string {
+	args := []string{"run", "-c", config}
+	if tag != "" {
+		args = append(args, "--build-tags", tag)
+	}
+	return append(args, "./...")
 }
 
 func commentSources() error {
@@ -453,14 +470,21 @@ func candidateNames() error {
 	return nil
 }
 
-func tests(mods []string, race bool) error {
+func testArgs(race bool, tag string) []string {
 	args := []string{"test", "-count=1"}
 	if race {
 		args = append(args, "-race")
 	}
+	if tag != "" {
+		args = append(args, "-tags", tag)
+	}
+	return append(args, "./...")
+}
+
+func tests(mods []string, race bool, tag string) error {
 	var errs []error
 	for _, m := range mods {
-		errs = append(errs, sh(m, "go", append(args, "./...")...))
+		errs = append(errs, sh(m, "go", testArgs(race, tag)...))
 	}
 	return errors.Join(errs...)
 }

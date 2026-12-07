@@ -23,6 +23,8 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 | 每个 Go 模块照 [`golangci.yml`](go/cmd/gearcheck/golangci.yml) 做 lint 与格式检查（launchpad `docs/quality/checks.md` 列的检查器，含 govet；导出的标识符不要求文档注释，测试、`tests/make` 的用例生成器与 `bench/` 不跑 gosec）；每段注释写明出处（下面的 commentcheck）；`candidates.yaml` 的格式与已定的部分写全了没有（下面的“candidates.yaml”；功能名对不对功能目录，由 launchpad 的 `gears:sync` 核对）；`bench/` 以外每个 Go 模块的测试 | 每次 |
 | 有 `bench/list` 或 `bench/native.yaml` 时，它们列的每个候选都要在 `candidates.yaml` 的同名部分里有同名的条目（`自己写` 对 `own: true`，`<名字>@<形态>` 对交付形态的那一行），同一个条目不能两处都列，全部不合的一起报出；`bench/` 下模块的测试（候选的正确性测试） | 改了 `bench/` 或 `candidates.yaml` |
 | 初始化时分配的内存（launchpad `docs/platform/performance.md` 第 2 节，下面的“初始化时的分配”） | 有 `cmd/gear-<名字>/`，契约里已有操作 |
+| 代码里用到的构建标签都在 `gear.yaml` 的 `build_tags` 里声明了，声明了的都有代码用到（下面的“构建标签”） | 每次 |
+| 每个声明的构建标签再跑一遍：lint（`--build-tags <标签>`）与测试（`-tags <标签>`，与平常的测试是同一批模块；平常带 `-race` 时也带） | 有 `build_tags` |
 | 竞态检测 | `-race`：只给有并发代码的仓库 |
 | 发布标签与契约的 `info.version` 一致 | `-tag` |
 
@@ -32,6 +34,14 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 - 本机装了同一版本的 `golangci-lint` 就用它，否则 `go run`。
 - 同一台机器上几个 gearcheck 一起跑时，golangci-lint 排队（`run.allow-serial-runners`），不报 “parallel golangci-lint is running”。
 - 有 `gearbench` 在量时先等它量完（共享它的锁）：开始等时与之后每分钟报一次锁在谁手里（进程号、量的是哪个仓库的哪些部分、从什么时候开始）。`-wait <时长>`（如 `15m`）给等待设上限，到了就报出锁在谁手里并以退出码 3 结束（检查失败是 1），不必在外面套 `timeout`；默认不设上限。
+
+### 构建标签
+
+要靠构建标签才编进来的部分（例如 image 的 `heic`：HEVC 要专利许可，由项目决定编不编）：
+
+- **声明**：`gear.yaml` 顶层 `build_tags: [heic]`。CI 不用另写什么，gearcheck 照这一项多跑。
+- **算“用到”的规则**：仓库里 Gear 自己的 Go 文件（`git ls-files`，不含 `gen/`；测试文件、`bench/`、`tests/make` 都算：一个只在带标签时编进来的测试文件，不声明就永远不跑）中，`//go:build` 表达式里的每个标签，加上 `casejson.Built["<标签>"]` 的每个键。不用声明的是工具链自己设的：`go tool dist list` 里的系统与架构、`cgo`、`gc`、`gccgo`、`unix`、`race`、`msan`、`asan`、`ignore`、`go1.N`、`goexperiment.*`。`purego` 这类由使用者传的标签也要声明。
+- **怎样跑**：平常的步骤全跑完后，每个标签单独一轮（标签之间不组合）：lint 与测试各一遍。要 C 库的标签，CI 由 Gear 的 `ci.yml` 给 `go-gear.yml` 传 `apt-packages` 装上。
 
 ### 变异检查（`-mutate`）
 
