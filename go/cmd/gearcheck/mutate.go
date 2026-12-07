@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -125,9 +124,6 @@ func names(lines []string, line int, op string) bool {
 // default since the branch left origin/main; -all for every one), run by hand before a release, not in CI
 // (launchpad docs/platform/gears.md section 2.4).
 func mutate(all bool, since string, wait time.Duration) error {
-	if _, err := os.Stat(".git"); err != nil {
-		return errors.New("run it in the root of a clone or worktree")
-	}
 	unlock, err := machinelock.Take(false, "gearcheck -mutate", "", wait, os.Stderr)
 	if err != nil {
 		return err

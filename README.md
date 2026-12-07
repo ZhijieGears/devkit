@@ -8,7 +8,7 @@
 
 ## gearcheck
 
-Gear 与共用库的全部检查，本地与 CI 跑同一个（CI 由 `ZhijieGears/.github` 的 `go-gear.yml` 调用，devkit 与 gearkit 自己由 `go-lib.yml`）。在克隆或 worktree 的根目录运行：
+Gear 与共用库的全部检查，本地与 CI 跑同一个（CI 由 `ZhijieGears/.github` 的 `go-gear.yml` 调用，devkit 与 gearkit 自己由 `go-lib.yml`）。在克隆或 worktree 里的任何目录运行都行：它往上找到放着 `gear.yaml`（Gear）或 `.git`（共用库）的最近一层，在那里跑。
 
 ```sh
 go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <提交>] [-race] [-tag v<版本>] [-wait <时长>]
@@ -128,7 +128,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/commentcheck@<版本> [路径…]
 
 ## gearbench
 
-Gear 比性能时的计时测量（launchpad `docs/platform/gears.md` 2.3 节）：在 Gear 的克隆或 worktree 的根目录运行，量完把读数写进 `candidates.yaml`。
+Gear 比性能时的计时测量（launchpad `docs/platform/gears.md` 2.3 节）：在 Gear 的克隆或 worktree 里的任何目录运行都行（它往上找到放着 `gear.yaml` 的那一层，在那里跑；`-write` 的路径照运行的目录算），量完把读数写进 `candidates.yaml`。
 
 ```sh
 go run github.com/ZhijieGears/devkit/go/cmd/gearbench@<版本> [-load] <部分名>…  # 测量并写回；-load 加量加载的读数（可以不带部分名）

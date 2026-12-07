@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ZhijieGears/devkit/go/internal/benchlist"
+	"github.com/ZhijieGears/devkit/go/internal/gearroot"
 	"github.com/ZhijieGears/devkit/go/internal/machinelock"
 )
 
@@ -30,15 +31,23 @@ func main() {
 	load := flag.Bool("load", false, "also measure the load readings of the Gear's own implementation (bench/load)")
 	checkOnly := flag.Bool("check", false, "check the named parts without timing: run every candidate and footprint once, report the cases, check that the readings can be written; takes no lock, writes nothing")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage, in a Gear's clone or worktree: gearbench [-rounds 2] [-count 5] [-name run] [-load] <part>...\n       gearbench -check <part>...\n       gearbench -write bench/results/<run> [<part>...]")
+		fmt.Fprintln(os.Stderr, "usage, anywhere in a Gear's clone or worktree: gearbench [-rounds 2] [-count 5] [-name run] [-load] <part>...\n       gearbench -check <part>...\n       gearbench -write bench/results/<run> [<part>...]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if *checkOnly {
-		if _, err := os.Stat("candidates.yaml"); err != nil {
-			fmt.Fprintln(os.Stderr, "gearbench: run it in the root of a Gear's clone or worktree (no candidates.yaml here)")
+	if *write != "" {
+		abs, err := filepath.Abs(*write)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "gearbench:", err)
 			os.Exit(1)
 		}
+		*write = abs
+	}
+	if err := gearroot.Enter("gear.yaml"); err != nil {
+		fmt.Fprintln(os.Stderr, "gearbench: run it inside a Gear's clone or worktree:", err)
+		os.Exit(1)
+	}
+	if *checkOnly {
 		if err := check(flag.Args()); err != nil {
 			fmt.Fprintln(os.Stderr, "gearbench -check:", err)
 			os.Exit(1)
@@ -52,9 +61,6 @@ func main() {
 }
 
 func run(rounds, count int, write, name string, quiet float64, load bool, parts []string) error {
-	if _, err := os.Stat("candidates.yaml"); err != nil {
-		return errors.New("run it in the root of a Gear's clone or worktree (no candidates.yaml here)")
-	}
 	var cands []Candidate
 	var natives []benchlist.Native
 	if len(parts) > 0 || write != "" {

@@ -19,6 +19,7 @@ import (
 	"github.com/ZhijieGears/devkit/go/candidates"
 	"github.com/ZhijieGears/devkit/go/internal/benchlist"
 	"github.com/ZhijieGears/devkit/go/internal/comments"
+	"github.com/ZhijieGears/devkit/go/internal/gearroot"
 	"github.com/ZhijieGears/devkit/go/internal/machinelock"
 )
 
@@ -52,10 +53,15 @@ func main() {
 	mutateFlag := flag.Bool("mutate", false, "only the mutation check (by hand, not in CI) of the own ops/ files changed since -since (default: since the branch left origin/main; -all: every one)")
 	wait := flag.Duration("wait", 0, "most time to wait for a running measurement (gearbench) to finish, e.g. 15m; 0: no bound. Past it gearcheck exits with status 3")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage, in the root of a Gear's or shared library's clone or worktree:\n  gearcheck [-all | -since REV] [-race] [-tag vX.Y.Z] [-wait DURATION]\n  gearcheck -mutate [-all | -since REV] [-wait DURATION]\nby default it runs the steps the changes since the branch left origin/main need")
+		fmt.Fprintln(os.Stderr, "usage, anywhere in a Gear's or shared library's clone or worktree:\n  gearcheck [-all | -since REV] [-race] [-tag vX.Y.Z] [-wait DURATION]\n  gearcheck -mutate [-all | -since REV] [-wait DURATION]\nby default it runs the steps the changes since the branch left origin/main need")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	// A Gear's root holds gear.yaml; a shared library has none, so its root is the one holding .git.
+	if err := gearroot.Enter("gear.yaml", ".git"); err != nil {
+		fmt.Fprintln(os.Stderr, "gearcheck: run it inside a Gear's or shared library's clone or worktree:", err)
+		os.Exit(1)
+	}
 	if *mutateFlag {
 		if err := mutate(*all, *since, *wait); err != nil {
 			fmt.Fprintln(os.Stderr, "gearcheck:", err)
@@ -204,9 +210,6 @@ func modules() ([]string, error) {
 }
 
 func run(all bool, since string, race bool, tag string, wait time.Duration) ([]string, error) {
-	if _, err := os.Stat(".git"); err != nil {
-		return nil, errors.New("run it in the root of a clone or worktree")
-	}
 	unlock, err := machinelock.Take(false, "gearcheck", "", wait, os.Stderr)
 	if err != nil {
 		return nil, err
