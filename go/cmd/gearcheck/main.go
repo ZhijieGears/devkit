@@ -30,7 +30,7 @@ const (
 	golicenses  = "github.com/google/go-licenses/v2@v2.0.1"
 )
 
-var allowedLicenses = []string{"MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "Zlib", "CC0-1.0", "PSF-2.0"}
+var allowedLicenses = []string{"MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "Zlib", "CC0-1.0", "PSF-2.0", "Unlicense"}
 
 //go:embed golangci.yml
 var golangciConfig []byte
