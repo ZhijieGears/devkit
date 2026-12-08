@@ -45,14 +45,14 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 
 ### 变异检查（`-mutate`）
 
-launchpad `docs/platform/gears.md` 2.4 节：发布前手动跑，不在 CI 里。只做这一项，别的步骤不跑：
+launchpad `docs/platform/gears.md` 2.4 节：不在开发、发布与 CI 的流程里；一个 Gear 真正投入使用、要确认测试守得住时，由维护者定范围再手动跑。只做这一项，别的步骤不跑：
 
 ```sh
 go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> -mutate [-since <上次检查的提交> | -all] [-wait <时长>]
 ```
 
 - **变异哪些**：Gear 自己的 `ops/` 下的 Go 文件（不含测试），只取 `-since` 那个提交以来改过的（含没提交的）；不给 `-since` 时从这个分支离开 `origin/main` 算，`-all` 是全部。跑完印出 `checked at <提交>`，下次把它交给 `-since`。没有要变异的文件时只印这一行。
-- **什么时候用 `-all`**：`-since` 只看改过的文件，从没整体跑过的 `ops/` 里没改的文件永远轮不到。所以两种时候跑 `-mutate -all`：Gear 第一次发布之前；还没有过一次全部的运行的 Gear（例如变异检查出现之前就有了 `ops/` 的），补跑一次。之后每次发布前照常用 `-since <上次印出的提交>`。
+- **`-since` 与 `-all`**：`-since` 只看改过的文件，`-all` 是 `ops/` 的全部；带大数据包的 Gear 全部跑一次要好几个小时（lexical 分 8 组约 7 小时 20 分），所以范围按要确认的操作定。
 - **怎样跑**：[gremlins](https://github.com/go-gremlins/gremlins) v0.7.0（`go run`，版本钉在 gearcheck 里）：`--coverpkg ./ops/...` 让根包的用例测试算进 `ops/` 的覆盖，`--integration` 每个变异体跑整个模块的测试，加开 `INVERT_LOGICAL`（`&&` ↔ `||`），别的文件用 `--exclude-files` 排除；`--workers 2`：gremlins 默认按核数开 worker、不看 `GOFLAGS` 的 `-p`，每个 worker 每个变异体跑整套测试，带数据的 Gear 一个测试进程约 1.2 GB。
 - **每个测试进程的内存有上限**：gearcheck 把自己的地址空间软上限（`RLIMIT_AS`）设成 4 GiB 再起 gremlins，gremlins 起的 `go test` 与测试进程都继承它，外面不用再套 `ulimit -v`。`i++` 变成 `i--` 这类变异体会让测试进程无限长大，没有上限时会占满共用的 `heavy.slice`、让整次运行被停；有了上限，它分配不到内存就退出，测试失败，算杀死。为什么是 4 GiB：Go 1.27.4 的程序（不带 `-race`）占的地址空间与实际用的相差不多，带数据的 Gear 一个测试进程约 1.2 GB，各 Gear 在 `ulimit -v 4194304` 下跑过变异检查、没有误杀。要更多的 Gear 出现时再加选项。
 - **报什么**：存活的变异体（`lived:`）与没有测试走到的（`not covered:`），每个一行：文件、行、列、算子；有就退出码 1。每个要么补一个杀死它的用例，要么在它那一行或上一行写 `// equivalent mutant: <算子>[, <算子>…]: <为什么与原代码等价>`：这样说明了的不再报存活，印成 `equivalent:`，commentcheck 也认这种注释（launchpad `docs/quality/coding.md` 第 10 节）。超时的不算存活。
