@@ -16,13 +16,13 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// Statuses of a part (launchpad docs/platform/gears.md section 2.3): 已选定 is merged into main, 已发布 in a version
-// with a successful Release. Both are decided, and their records are checked in full.
-var Statuses = []string{"未开始", "进行中", "已选定", "已发布"}
+// Statuses of a part (launchpad docs/platform/gears.md section 2.3): 已选定 is merged into main, and its record is
+// checked in full. Whether it is released is not recorded: the released commit cannot record its own Release, so the
+// Gear overview derives it from the latest released tag.
+var Statuses = []string{"未开始", "进行中", "已选定"}
 
-// Decided tells whether the part's choice is merged into main (已选定) or released (已发布), launchpad
-// docs/platform/gears.md section 2.3.
-func (p Part) Decided() bool { return p.Status == "已选定" || p.Status == "已发布" }
+// Decided tells whether the part's choice is merged into main (已选定), launchpad docs/platform/gears.md section 2.3.
+func (p Part) Decided() bool { return p.Status == "已选定" }
 
 var langs = []string{"go", "python", "rust"}
 

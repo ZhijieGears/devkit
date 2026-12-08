@@ -68,7 +68,7 @@ functions:
     status: 进行中
     data: [dbip-country-lite]
   - part: 国家代码
-    status: 已发布
+    status: 已选定
     provided: 由项目提供
     data: [iso3166-1]
 `

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Incomplete lists what the decided parts' records (已选定 or 已发布) still lack (launchpad docs/platform/gears.md
+// Incomplete lists what the decided parts' records (已选定) still lack (launchpad docs/platform/gears.md
 // section 2.3): the five classes and the sources checked, unless the part records why it is strong enough; the fit of
 // every library candidate and the roles of every one measured or used (a candidate left clearly behind gives its reason
 // instead); readings exactly for the candidates measured; a reference; the delivery form when one was measured or a

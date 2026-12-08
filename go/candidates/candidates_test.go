@@ -13,7 +13,7 @@ const good = `lang: go
 functions:
   读取:
   - part: 读取
-    status: 已发布
+    status: 已选定
     candidates:
     - {own: true, lang: go, cases: 3/3, ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], chosen: true}
     - {name: pubid, project: https://example.com/pubid, version: 2.0.62, lang: ruby, license: BSD-2-Clause, why: 要另起进程}
@@ -53,14 +53,14 @@ func TestWithoutTheCatalog(t *testing.T) {
 }
 
 func TestWhyOnlyOnceReleased(t *testing.T) {
-	inProgress := strings.Replace(strings.Replace(good, "status: 已发布", "status: 进行中", 1), ", why: 要另起进程", "", 1)
+	inProgress := strings.Replace(strings.Replace(good, "status: 已选定", "status: 进行中", 1), ", why: 要另起进程", "", 1)
 	if errs := read(t, inProgress, nil); len(errs) != 0 {
 		t.Errorf("a part still being measured needs no why yet: %v", errs)
 	}
 }
 
 func TestCasesBeforeReadings(t *testing.T) {
-	inProgress := strings.Replace(good, "status: 已发布", "status: 进行中", 1)
+	inProgress := strings.Replace(good, "status: 已选定", "status: 进行中", 1)
 	unmeasured := strings.Replace(inProgress, ", ns: [9, 10], cpu: [9, 10], alloc: [0, 0], mem: [100], chosen: true", "", 1)
 	if errs := read(t, unmeasured, nil); len(errs) != 0 {
 		t.Errorf("cases known before measuring: %v", errs)
@@ -83,7 +83,7 @@ func TestWithTheCatalog(t *testing.T) {
 }
 
 func TestSameCaseReadingsAreRefused(t *testing.T) {
-	inProgress := strings.Replace(good, "status: 已发布", "status: 进行中", 1)
+	inProgress := strings.Replace(good, "status: 已选定", "status: 进行中", 1)
 	withSame := strings.Replace(inProgress, "{name: pubid,", "{name: lib, project: https://x, version: v1, lang: go, license: MIT, cases: 2/3, ns: [5, 6], cpu: [5, 6], alloc: [1, 1], mem: [9], same: {ns: [4, 4], cpu: [4, 4], alloc: [1, 1], own: {ns: [3, 3], cpu: [3, 3], alloc: [0, 0]}}}\n    - {name: pubid,", 1)
 	if errs := read(t, withSame, nil); !strings.Contains(strings.Join(errs, "\n"), "same") {
 		t.Errorf("a same-case reading (failed-fit candidates take no comparison) passes: %v", errs)
@@ -114,7 +114,7 @@ func TestLoadReadings(t *testing.T) {
 }
 
 func TestNotMeasuredNeedsOnlyNameAndProject(t *testing.T) {
-	inProgress := strings.Replace(good, "status: 已发布", "status: 进行中", 1)
+	inProgress := strings.Replace(good, "status: 已选定", "status: 进行中", 1)
 	ok := strings.Replace(inProgress, "    - {name: pubid", "    - {name: zxing, project: https://github.com/zxing/zxing, lang: java}\n    - {name: pubid", 1)
 	if errs := read(t, ok, nil); len(errs) != 0 {
 		t.Errorf("a candidate listed before it is measured: %v", errs)
@@ -130,9 +130,9 @@ func TestNotMeasuredNeedsOnlyNameAndProject(t *testing.T) {
 			}
 		})
 	}
-	released := strings.NewReplacer(", chosen: true}", "}", "status: 进行中", "status: 已发布", "lang: java}", "lang: java, chosen: true}").Replace(ok)
-	if errs := strings.Join(read(t, released, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
-		t.Errorf("a candidate not measured cannot be chosen once released: %q", errs)
+	decided := strings.NewReplacer(", chosen: true}", "}", "status: 进行中", "status: 已选定", "lang: java}", "lang: java, chosen: true}").Replace(ok)
+	if errs := strings.Join(read(t, decided, nil), "\n"); !strings.Contains(errs, "chosen without readings") {
+		t.Errorf("a candidate not measured cannot be chosen once decided: %q", errs)
 	}
 }
 
@@ -141,7 +141,7 @@ const complete = `lang: go
 functions:
   读取:
   - part: 读取
-    status: 已发布
+    status: 已选定
     search:
       standard: none
       complete: [zint]
@@ -367,7 +367,7 @@ func TestProvidedTable(t *testing.T) {
 functions:
   码表:
   - part: 国家与地区（ISO 3166-1）
-    status: 已发布
+    status: 已选定
     provided: 由项目提供，从项目的 CSV 构建；读它的代码是“数据包按代码与日期查”
 `
 	errs, inc := incomplete(t, provided)
@@ -388,7 +388,7 @@ const fitDecided = `lang: go
 functions:
   读取:
   - part: 读取
-    status: 已发布
+    status: 已选定
     search:
       standard: none
       complete: [lib]
@@ -412,10 +412,6 @@ func TestFitDecidedPartIsNotMeasured(t *testing.T) {
 	withWhy := strings.Replace(fitDecided, "note: 适配已定，不测", "why: 适配已定，不测", 1)
 	if errs, inc := incomplete(t, withWhy); len(errs) != 0 || len(inc) != 0 {
 		t.Errorf("the reason as why: errors %q, incomplete %q", errs, inc)
-	}
-	selected := strings.Replace(fitDecided, "status: 已发布", "status: 已选定", 1)
-	if errs, inc := incomplete(t, selected); len(errs) != 0 || len(inc) != 0 {
-		t.Errorf("a part merged into main: errors %q, incomplete %q", errs, inc)
 	}
 	measuredLoser := strings.Replace(fitDecided, "cases: 2/3, why", "cases: 2/3, ns: [30, 31], cpu: [30, 31], alloc: [1, 1], mem: [9], why", 1)
 	measuredLoser = strings.Replace(measuredLoser, "roles: [reference]", "roles: [measured, reference]", 1)
@@ -460,14 +456,15 @@ func TestCandidatePassingEveryCaseSaysWhyItLost(t *testing.T) {
 	if errs, inc := incomplete(t, failing); len(errs) != 0 || len(inc) != 0 {
 		t.Errorf("a candidate dropped for a case it fails: errors %q, incomplete %q", errs, inc)
 	}
-	inProgress := strings.Replace(behaviour, "status: 已发布", "status: 进行中", 1)
+	inProgress := strings.Replace(behaviour, "status: 已选定", "status: 进行中", 1)
 	if _, inc := incomplete(t, inProgress); len(inc) != 0 {
 		t.Errorf("a part still being compared: %q", inc)
 	}
 	for name, tc := range map[string]struct{ from, to, want string }{
-		"unknown out":   {"out: slower, why: 慢约 3 倍", "out: behaviour, why: 慢约 3 倍", `out "behaviour" is not one of`},
-		"chosen out":    {"chosen: true}", "chosen: true, out: slower}", "chosen and out"},
-		"unknown state": {"status: 已发布", "status: 完成", `status="完成"`},
+		"unknown out":                       {"out: slower, why: 慢约 3 倍", "out: behaviour, why: 慢约 3 倍", `out "behaviour" is not one of`},
+		"chosen out":                        {"chosen: true}", "chosen: true, out: slower}", "chosen and out"},
+		"unknown state":                     {"status: 已选定", "status: 完成", `status="完成"`},
+		"released is derived, not recorded": {"status: 已选定", "status: 已发布", `status="已发布"`},
 	} {
 		if errs := strings.Join(read(t, strings.Replace(complete, tc.from, tc.to, 1), nil), "\n"); !strings.Contains(errs, tc.want) {
 			t.Errorf("%s: errors %q do not mention %q", name, errs, tc.want)
@@ -501,7 +498,7 @@ func TestLoadReadingsOnceDecided(t *testing.T) {
 	if inc := write(withLoad); len(inc) != 0 {
 		t.Errorf("load readings from one round: %q", inc)
 	}
-	if inc := write(strings.Replace(fitDecided, "status: 已发布", "status: 进行中", 1)); len(inc) != 0 {
+	if inc := write(strings.Replace(fitDecided, "status: 已选定", "status: 进行中", 1)); len(inc) != 0 {
 		t.Errorf("nothing decided yet: %q", inc)
 	}
 	if _, inc := incomplete(t, fitDecided); len(inc) != 0 {

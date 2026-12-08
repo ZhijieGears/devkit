@@ -80,7 +80,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> -mutate [-since <
 
 ## candidates.yaml
 
-launchpad `docs/platform/gears.md` 2.3 节要记的东西，在 `candidates.yaml` 里这样写。`candidates` 包读它：`Read` 查格式（launchpad 的 `gears:sync` 生成 Gear 总览时也用它，格式不对就生成不了），`File.Incomplete` 查已定的部分（`已选定` 与 `已发布`）写全了没有（只有 gearcheck 查：还在比的部分可以先只列候选与用例通过数）。不认识的字段报错。
+launchpad `docs/platform/gears.md` 2.3 节要记的东西，在 `candidates.yaml` 里这样写。`candidates` 包读它：`Read` 查格式（launchpad 的 `gears:sync` 生成 Gear 总览时也用它，格式不对就生成不了），`File.Incomplete` 查已定的部分（`已选定`）写全了没有（只有 gearcheck 查：还在比的部分可以先只列候选与用例通过数）。不认识的字段报错。
 
 ```yaml
 lang: go                       # main 的语言
@@ -88,7 +88,7 @@ load: {…}                      # 加载的读数，一轮，gearbench -load �
 functions:
   <功能目录里的功能名>:
     - part: <部分名>
-      status: 已发布            # 未开始、进行中、已选定（合进了 main）、已发布（在一个有成功 Release 的版本里）
+      status: 已选定            # 未开始、进行中、已选定（合进了 main）；已发布不记，Gear 总览从最新一个有成功 Release 的标签推出
       country: ES              # 只适用于一个国家时
       note: <这部分做什么、怎样比>
       refs: [{title: <标准、法规或参照实现>, url: https://…}]
