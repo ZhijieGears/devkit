@@ -16,7 +16,7 @@ go run github.com/ZhijieGears/devkit/go/cmd/gearcheck@<版本> [-all | -since <�
 
 | 步骤 | 什么时候跑 |
 | --- | --- |
-| 生成的代码与契约一致；契约与上一次发布比没有破坏性改动，除非升了主版本（oasdiff） | 有 `contract/openapi.yaml`，且改了 `contract/`、`gen/` 或依赖 |
+| `contract/` 里除了 `openapi.yaml` 只有 gearkit 的契约片段，每个都与 `go.mod` 里那一版 gearkit 带的一字不差（在 Gear 的模块里跑那一版的 `cmd/fragment` 写出应有的副本来比；gearkit README“契约片段”）：过期的报出用 `go generate ./gen/...` 刷新，不是那一版的片段的报出文件；生成的代码与契约一致；契约与上一次发布比没有破坏性改动，除非升了主版本（oasdiff；上一次发布的整个 `contract/` 从那个标签取出来比，引用的片段也是那时的） | 有 `contract/openapi.yaml`，且改了 `contract/`、`gen/` 或依赖 |
 | 契约里 JSON 的属性名与参数名都是 snake_case（`header` 参数是 HTTP 头的名字，不查；`example`、`default`、`enum` 与 `x-` 下面是数据，不查），每个不合的报出行号与路径（JSON Pointer） | 有 `contract/openapi.yaml` |
 | Gear 根包导出的 `Manifest`、`New`、`Open`、`Handler` 的形状与 launchpad 的 `templates/gear/go/gear.go` 一样（launchpad `docs/platform/gears.md` 第 7 节：每个 Gear 只有一种形状，没有数据的也收数据目录、不用它）：`var Manifest []byte`；`New(string, gearkit.Config) (*Gear, *gearkit.Units, error)`；`Open(string, gearkit.Config) (http.Handler, error)`；`Handler(*Gear) (http.Handler, error)`。只看类型（带导入路径，gearkit 用什么名字导入都行），不看参数名；不合的报出现在的与要的形状 | 有 `contract/openapi.yaml` |
 | 模块整洁；govulncheck（只报代码真的调到的已知漏洞）；交出去的模块（`bench/` 以外）的依赖只许宽松的许可证（go-licenses；它认不出的依赖人工核对后按模块与版本登记在 [`licenses.txt`](go/cmd/gearcheck/licenses.txt)，换了版本要重新核对） | 改了 `go.mod` 或 `go.sum` |

@@ -235,6 +235,7 @@ func run(all bool, since string, race bool, tag string, wait time.Duration) ([]s
 		c.run("release tag matches the contract version", func() error { return checkTag(tag, hasContract) })
 	}
 	if s.contract {
+		c.run("contract fragments are those of the gearkit version go.mod requires", fragments)
 		c.run("generated code matches the contract", generated)
 		c.run("no breaking contract change without a new major version (oasdiff)", breaking)
 	}
@@ -317,23 +318,42 @@ func breaking() error {
 		fmt.Println("no earlier release")
 		return nil
 	}
-	old, err := out(".", "git", "show", last+":contract/openapi.yaml")
+	old, err := os.MkdirTemp("", "contract-*")
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp("", "contract-*.yaml")
+	defer func() { _ = os.RemoveAll(old) }()
+	if err := checkout(last, "contract", old); err != nil {
+		return err
+	}
+	return sh(".", "go", "run", oasdiff, "breaking", filepath.Join(old, "openapi.yaml"), filepath.Join("contract", "openapi.yaml"), "--fail-on", "MISSING-VERSION-BUMP")
+}
+
+// oasdiff v1.41.0 resolves a relative $ref against the directory of the file it reads, so the old contract needs
+// its fragments of the same release next to it (gearkit go/v0.6.0 README, section 契约片段).
+func checkout(rev, dir, to string) error {
+	s, err := out(".", "git", "ls-tree", "-r", "--name-only", "--full-tree", rev, "--", dir)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	if _, err := f.WriteString(old + "\n"); err != nil {
-		_ = f.Close()
-		return err
+	for _, p := range lines(s) {
+		b, err := exec.Command("git", "show", rev+":"+p).Output() //nolint:gosec // reads the repository it is run in, as designed
+		if err != nil {
+			return fmt.Errorf("git show %s:%s: %w", rev, p, err)
+		}
+		rel, err := filepath.Rel(dir, filepath.FromSlash(p))
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(to, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, b, 0o600); err != nil {
+			return err
+		}
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return sh(".", "go", "run", oasdiff, "breaking", f.Name(), filepath.Join("contract", "openapi.yaml"), "--fail-on", "MISSING-VERSION-BUMP")
+	return nil
 }
 
 func tidy(mods []string) error {
